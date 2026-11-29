@@ -71,6 +71,14 @@ in
   # Keep upstream prompt settings; initialize the Homebrew binary in .zshrc.local.
   programs.starship.enableZshIntegration = false;
 
+  # Vault reviews a regular file at a stable canonical path.
+  home.activation.installPrPublisher = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    run /bin/mkdir -p "$HOME/.local/bin"
+    if ! /usr/bin/cmp -s ${./files/bin/publish-pr} "$HOME/.local/bin/publish-pr"; then
+      run /usr/bin/install -m 0755 ${./files/bin/publish-pr} "$HOME/.local/bin/publish-pr"
+    fi
+  '';
+
   home.file = {
     # Expose only the protected npm launcher ahead of nvm's selected version.
     ".local/share/av-npm/bin/npm" = {
@@ -95,6 +103,8 @@ in
 
     ".config/nvim".force = true;
     ".claude/CLAUDE.md" = link "files/AGENTS.md";
+    ".pi/agent/AGENTS.md" = link "files/AGENTS.md";
+    ".gemini/GEMINI.md" = link "files/AGENTS.md";
     ".codex/AGENTS.md" = link "files/AGENTS.md";
     ".config/opencode/AGENTS.md" = link "files/AGENTS.md";
     ".cursor/rules/global-agents.mdc" = {
