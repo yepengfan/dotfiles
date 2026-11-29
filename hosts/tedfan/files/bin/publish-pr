@@ -133,8 +133,11 @@ def publish(args, key, tmp):
                 if not prs:
                     raise
         pr, = prs
-        require(pr["user"]["login"] == BOT and pr["head"]["sha"] == head,
-                "PR author or published commit does not match")
+        require(pr["user"]["login"] == BOT and pr["head"]["repo"]["id"] == repository["id"]
+                and pr["head"]["ref"] == branch, "PR author or source branch does not match")
+        # GitHub can return the previous PR head SHA briefly after a push.
+        ref = api("GET", route + "/git/ref/heads/" + branch, token)
+        require(ref["object"]["sha"] == head, "Published branch commit does not match")
         review = f"{route}/pulls/{pr['number']}/requested_reviewers"
         if not any(user["login"] == OWNER for user in pr["requested_reviewers"]):
             api("POST", review, token, {"reviewers": [OWNER]})
