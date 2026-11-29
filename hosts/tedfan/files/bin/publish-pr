@@ -1,0 +1,165 @@
+#!/usr/local/bin/av inject +GITHUB_APP_YEPENG_AI_DEVELOPER_PRIVATE_KEY /bin/dash
+# --- automic-vault
+# capabilities: {}
+# ---
+# Keep the complete credential-bearing program in the snapshot reviewed by Vault.
+set -eu
+unset publisher_key
+publisher_key=${GITHUB_APP_YEPENG_AI_DEVELOPER_PRIVATE_KEY:?Vault key missing}
+unset GITHUB_APP_YEPENG_AI_DEVELOPER_PRIVATE_KEY
+printf '%s' "$publisher_key" | /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/python3 -I - "$@" 3<&0 <<'PY'
+import argparse
+import base64
+import datetime
+import http.client
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+
+OWNER = "yepengfan"
+BOT = OWNER + "[bot]"
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def api(method, route, credential, data=None):
+    connection = http.client.HTTPSConnection("api.github.com", timeout=30)
+    try:
+        headers = {"Authorization": "Bearer " + credential, "User-Agent": "publish-pr",
+                   "Accept": "application/vnd.github+json", "Content-Type": "application/json"}
+        connection.request(method, route, None if data is None else json.dumps(data), headers)
+        response = connection.getresponse()
+        raw = response.read()
+        require(200 <= response.status < 300, f"GitHub {method} {route}: HTTP {response.status}")
+        return json.loads(raw) if raw else None
+    finally:
+        connection.close()
+
+
+def encode(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=")
+
+
+def git(args, env, cwd=None):
+    return subprocess.run(["/usr/bin/git", *args], cwd=cwd, env=env, check=True,
+                          stdout=subprocess.PIPE, text=True, timeout=180).stdout.strip()
+
+
+def publish(args, key, tmp):
+    env = {"PATH": "/usr/bin:/bin", "HOME": tmp, "GIT_CONFIG_NOSYSTEM": "1",
+           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0"}
+    origin = git(["config", "--local", "--get", "remote.origin.url"], env)
+    match = re.fullmatch(r"https://github\.com/yepengfan/([a-zA-Z0-9_.-]+?)(?:\.git)?", origin)
+    require(match and match[1] not in (".", ".."), "Expected a yepengfan HTTPS origin")
+    repo = match[1]
+    config_root = pathlib.Path("/Users/tedfan/.config/github-apps/yepeng-ai-developer")
+    config_path = config_root / repo / "session.json"
+    if not config_path.is_file():
+        config_path = config_root / "session.json"
+    config = json.loads(config_path.read_text())
+    require((config["owner"], config["repository"], config["botLogin"]) == (OWNER, repo, BOT),
+            "Repository App configuration mismatch")
+    branch = git(["symbolic-ref", "--short", "HEAD"], env)
+    head = git(["rev-parse", "--verify", "HEAD^{commit}"], env)
+    objects = os.path.realpath(git(["rev-parse", "--git-path", "objects"], env))
+    require("\n" not in objects and "\r" not in objects, "Unsupported Git object path")
+    require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/-]*", branch), "Unsupported branch name")
+    require(re.fullmatch(r"[0-9a-f]{40}", head), "Invalid commit ID")
+    now = int(time.time())
+    claims = json.dumps({"iss": config["clientId"], "iat": now-60, "exp": now+540}).encode()
+    message = encode(b'{"alg":"RS256","typ":"JWT"}') + b"." + encode(claims)
+    payload = pathlib.Path(tmp, "claims")
+    payload.write_bytes(message)
+    signature = subprocess.run(["/usr/bin/openssl", "dgst", "-sha256", "-sign", "/dev/stdin",
+                                str(payload)], input=key, stdout=subprocess.PIPE, check=True).stdout
+    jwt = (message + b"." + encode(signature)).decode()
+    app = api("GET", "/app", jwt)
+    require(app["id"] == config["appId"] and app["slug"] + "[bot]" == BOT
+            and app["owner"]["login"] == OWNER, "GitHub App identity mismatch")
+    route = f"/repos/{OWNER}/{repo}"
+    installation = api("GET", route + "/installation", jwt)
+    require(installation["id"] == config["installationId"] and installation["app_id"] == app["id"]
+            and installation["account"]["login"] == OWNER and installation["suspended_at"] is None,
+            "Installation mismatch")
+    permissions = {"contents": "write", "pull_requests": "write", "metadata": "read"}
+    session = api("POST", f"/app/installations/{installation['id']}/access_tokens", jwt,
+                  {"repository_ids": [config["repositoryId"]], "permissions": permissions})
+    token = session["token"]
+    try:
+        expiry = datetime.datetime.fromisoformat(session["expires_at"].replace("Z", "+00:00")).timestamp()
+        require(now+300 < expiry <= now+3900 and session["permissions"] == permissions,
+                "Unexpected installation token permissions or expiry")
+        scope = api("GET", "/installation/repositories", token)
+        repository, = scope["repositories"]
+        require(scope["total_count"] == 1 and repository["id"] == config["repositoryId"]
+                and repository["full_name"] == f"{OWNER}/{repo}", "Repository scope mismatch")
+        if args.check:
+            print(f"Verified {BOT} for {OWNER}/{repo}")
+            return
+        base = repository["default_branch"]
+        require(branch not in {base, "main", "master"}, "Check out a feature branch first")
+        query = urllib.parse.urlencode({"head": f"{OWNER}:{branch}", "base": base, "state": "open"})
+        def existing():
+            return api("GET", route + "/pulls?" + query, token)
+        prs = existing()
+        require(all(pr["user"]["login"] == BOT for pr in prs), "Existing PR belongs to another author")
+        # Run authenticated Git only in a clean bare repository. Worktree config,
+        # hooks, remotes and credential helpers must never receive the token.
+        bare = os.path.join(tmp, "push.git")
+        git(["init", "--bare", "--template=", bare], env)
+        pathlib.Path(bare, "objects/info/alternates").write_text(objects + "\n")
+        auth = base64.b64encode(("x-access-token:" + token).encode()).decode()
+        push_env = dict(env, GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0="http.https://github.com/.extraHeader",
+                        GIT_CONFIG_VALUE_0="Authorization: Basic " + auth,
+                        GIT_CONFIG_KEY_1="http.followRedirects", GIT_CONFIG_VALUE_1="false")
+        git(["push", "--no-verify", "--", f"https://github.com/{OWNER}/{repo}.git",
+             f"{head}:refs/heads/{branch}"], push_env, bare)
+        prs = existing()
+        if not prs:
+            try:
+                prs = [api("POST", route + "/pulls", token, {"title": args.title, "body": args.body,
+                           "head": branch, "base": base})]
+            except ValueError:
+                prs = existing()
+                if not prs:
+                    raise
+        pr, = prs
+        require(pr["user"]["login"] == BOT and pr["head"]["repo"]["id"] == repository["id"]
+                and pr["head"]["ref"] == branch, "PR author or source branch does not match")
+        # GitHub can return the previous PR head SHA briefly after a push.
+        ref = api("GET", route + "/git/ref/heads/" + branch, token)
+        require(ref["object"]["sha"] == head, "Published branch commit does not match")
+        review = f"{route}/pulls/{pr['number']}/requested_reviewers"
+        if not any(user["login"] == OWNER for user in pr["requested_reviewers"]):
+            api("POST", review, token, {"reviewers": [OWNER]})
+        require(any(user["login"] == OWNER for user in api("GET", review, token)["users"]),
+                "Reviewer assignment missing")
+        print(pr["html_url"])
+    finally:
+        api("DELETE", "/installation/token", token)
+
+
+parser = argparse.ArgumentParser(description="Publish the current feature branch as the GitHub App.")
+parser.add_argument("--check", action="store_true", help="Verify App identity and scope without publishing")
+parser.add_argument("--title")
+parser.add_argument("--body", default="")
+args = parser.parse_args()
+if not args.check and not (args.title or "").strip():
+    parser.error("--title is required to publish")
+try:
+    with os.fdopen(3, "rb") as stream:
+        key = stream.read()
+    with tempfile.TemporaryDirectory() as tmp:
+        publish(args, key, tmp)
+except (ValueError, KeyError, OSError, subprocess.SubprocessError, http.client.HTTPException) as error:
+    sys.exit(str(error))
+PY
