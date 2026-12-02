@@ -68,12 +68,6 @@ def publish(args, key, tmp):
     config = json.loads(config_path.read_text())
     require((config["owner"], config["repository"], config["botLogin"]) == (OWNER, repo, BOT),
             "Repository App configuration mismatch")
-    branch = git(["symbolic-ref", "--short", "HEAD"], env)
-    head = git(["rev-parse", "--verify", "HEAD^{commit}"], env)
-    objects = os.path.realpath(git(["rev-parse", "--git-path", "objects"], env))
-    require("\n" not in objects and "\r" not in objects, "Unsupported Git object path")
-    require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/-]*", branch), "Unsupported branch name")
-    require(re.fullmatch(r"[0-9a-f]{40}", head), "Invalid commit ID")
     now = int(time.time())
     claims = json.dumps({"iss": config["clientId"], "iat": now-60, "exp": now+540}).encode()
     message = encode(b'{"alg":"RS256","typ":"JWT"}') + b"." + encode(claims)
@@ -90,7 +84,9 @@ def publish(args, key, tmp):
     require(installation["id"] == config["installationId"] and installation["app_id"] == app["id"]
             and installation["account"]["login"] == OWNER and installation["suspended_at"] is None,
             "Installation mismatch")
-    permissions = {"contents": "write", "pull_requests": "write", "metadata": "read"}
+    permissions = {"pull_requests": "write", "metadata": "read"}
+    if args.operation != "comment":
+        permissions["contents"] = "write"
     session = api("POST", f"/app/installations/{installation['id']}/access_tokens", jwt,
                   {"repository_ids": [config["repositoryId"]], "permissions": permissions})
     token = session["token"]
@@ -105,6 +101,21 @@ def publish(args, key, tmp):
         if args.check:
             print(f"Verified {BOT} for {OWNER}/{repo}")
             return
+        if args.operation == "comment":
+            pr = api("GET", f"{route}/pulls/{args.number}", token)
+            require(pr["number"] == args.number and pr["base"]["repo"]["id"] == repository["id"],
+                    "PR repository or number mismatch")
+            comment = api("POST", f"{route}/issues/{args.number}/comments", token, {"body": args.comment_body})
+            require(comment["user"]["login"] == BOT and comment["issue_url"] == pr["issue_url"],
+                    "Posted comment author or destination mismatch")
+            print(comment["html_url"])
+            return
+        branch = git(["symbolic-ref", "--short", "HEAD"], env)
+        head = git(["rev-parse", "--verify", "HEAD^{commit}"], env)
+        objects = os.path.realpath(git(["rev-parse", "--git-path", "objects"], env))
+        require("\n" not in objects and "\r" not in objects, "Unsupported Git object path")
+        require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/-]*", branch), "Unsupported branch name")
+        require(re.fullmatch(r"[0-9a-f]{40}", head), "Invalid commit ID")
         base = repository["default_branch"]
         require(branch not in {base, "main", "master"}, "Check out a feature branch first")
         query = urllib.parse.urlencode({"head": f"{OWNER}:{branch}", "base": base, "state": "open"})
@@ -152,8 +163,16 @@ parser = argparse.ArgumentParser(description="Publish the current feature branch
 parser.add_argument("--check", action="store_true", help="Verify App identity and scope without publishing")
 parser.add_argument("--title")
 parser.add_argument("--body", default="")
+comment_parser = parser.add_subparsers(dest="operation").add_parser("comment", help="Post a PR conversation comment")
+comment_parser.add_argument("number", type=int)
+comment_parser.add_argument("--body", dest="comment_body", required=True)
 args = parser.parse_args()
-if not args.check and not (args.title or "").strip():
+if args.operation == "comment":
+    if args.number < 1 or not args.comment_body.strip():
+        parser.error("comment requires a positive PR number and a nonempty body")
+    if args.check or args.title is not None or args.body:
+        parser.error("publish options cannot be combined with comment")
+elif not args.check and not (args.title or "").strip():
     parser.error("--title is required to publish")
 try:
     with os.fdopen(3, "rb") as stream:
