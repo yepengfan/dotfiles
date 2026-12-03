@@ -149,6 +149,7 @@ in
       "cursor-cli"
       "dbeaver-community"
       "discord"
+      "eudic"
       "font-hack-nerd-font"
       "font-jetbrains-mono-nerd-font"
       "font-symbols-only-nerd-font"
