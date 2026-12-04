@@ -15,6 +15,7 @@ import http.client
 import json
 import os
 import pathlib
+import pwd
 import re
 import subprocess
 import sys
@@ -61,7 +62,7 @@ def publish(args, key, tmp):
     match = re.fullmatch(r"https://github\.com/yepengfan/([a-zA-Z0-9_.-]+?)(?:\.git)?", origin)
     require(match and match[1] not in (".", ".."), "Expected a yepengfan HTTPS origin")
     repo = match[1]
-    config_root = pathlib.Path("/Users/tedfan/.config/github-apps/yepeng-ai-developer")
+    config_root = pathlib.Path(pwd.getpwuid(os.getuid()).pw_dir) / ".config/github-apps/yepeng-ai-developer"
     config_path = config_root / repo / "session.json"
     if not config_path.is_file():
         config_path = config_root / "session.json"
