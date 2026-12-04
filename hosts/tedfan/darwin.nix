@@ -165,6 +165,7 @@ in
       "thebrowsercompany-dia"
       "ticktick"
       "typora"
+      "wetype"
       "wezterm"
       "wxtsky/tap/codeisland"
       "zed"
