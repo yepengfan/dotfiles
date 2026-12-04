@@ -6,6 +6,7 @@ let
   brewfile = pkgs.writeText "Brewfile" config.homebrew.brewfile;
 in
 {
+  system.defaults.finder.ShowPathbar = true;
   system.defaults.trackpad.TrackpadThreeFingerDrag = true;
   system.keyboard = {
     enableKeyMapping = true;
