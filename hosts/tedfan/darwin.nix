@@ -58,6 +58,8 @@ in
   # Bundle's install --force-cleanup path ignores cleanup type filters.
   # Run the explicit cleanup command so App Store apps are preserved.
   system.activationScripts.homebrew.text = lib.mkIf config.homebrew.enable (lib.mkForce ''
+    # mkForce replaces the combined activation, including nix-homebrew's setup hook.
+    ${config.system.activationScripts.setup-homebrew.text}
     echo >&2 "Homebrew bundle..."
     if [ -f "${prefix}/bin/brew" ]; then
       PATH="${prefix}/bin:${lib.makeBinPath [ pkgs.mas ]}:$PATH" \
@@ -65,7 +67,8 @@ in
         env HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_BUNDLE_NO_UPGRADE=1 \
         brew bundle cleanup --install --force --zap --no-mas --file=${brewfile}
     else
-      echo >&2 "Homebrew is not installed, skipping Homebrew Bundle."
+      echo >&2 "Homebrew setup did not create ${prefix}/bin/brew."
+      exit 1
     fi
   '');
 
