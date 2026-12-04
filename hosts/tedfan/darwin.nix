@@ -97,7 +97,6 @@ in
     brews = lib.mkForce [
       "aws-vault"
       "awscli"
-      "azure-cli"
       "azure/functions/azure-functions-core-tools@4"
       "bash"
       "bat"
@@ -166,6 +165,7 @@ in
     casks = lib.mkForce [
       "antigravity-cli"
       "automic-vault/isotopes/automic-vault"
+      "azure-cli"
       "claude-code"
       "codex"
       "codexbar"
