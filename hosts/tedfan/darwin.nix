@@ -166,6 +166,7 @@ in
       "antigravity-cli"
       "automic-vault/isotopes/automic-vault"
       "azure-cli"
+      "calibre"
       "claude-code"
       "codex"
       "codexbar"
