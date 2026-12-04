@@ -179,6 +179,7 @@ in
       "google-drive"
       "${githubUser}/dotfiles/ice-2"
       "input-source-pro"
+      "istat-menus"
       "maccy"
       "macfuse"
       "moom"
