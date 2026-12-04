@@ -8,18 +8,17 @@ personal settings. Both remain in the same repository and lockfile.
 
 | Configuration | Source |
 | --- | --- |
-| Local macOS account, GitHub namespace, Git author | `hosts/tedfan/identity.nix` |
-| Homebrew inventory, upgrade policy, maintained local tap | `hosts/tedfan/darwin.nix` |
+| Local macOS account, Git author | `hosts/tedfan/identity.nix` |
+| Homebrew inventory and upgrade policy | `hosts/tedfan/darwin.nix` |
 | Git/delta, aliases, agent links, optional-resource overrides | `hosts/tedfan/home.nix` |
 | Login and interactive shell, Claude settings, agent instructions, Herdr preferences | `hosts/tedfan/files/` |
 | WezTerm font fallback, native title bar, and opaque windows | `hosts/tedfan/files/.config/wezterm/wezterm.lua` |
-| Ice 2 version and checksum (avoids invalid unrelated casks in the upstream tap) | `hosts/tedfan/homebrew/Casks/ice-2.rb` |
 | Shared system and Home Manager defaults | `configuration.nix`, `home.nix`, `home/` |
 | Host selection and module composition | `flake.nix` |
 
-`macUser` is the local macOS login account (`tedfan`); `githubUser` is the GitHub
-namespace (`yepengfan`). Bootstrap personalizes only `macUser` in the host's
-identity file. Git author name/email are separate from both account names.
+`macUser` is the local macOS login account (`tedfan`). Bootstrap personalizes
+only `macUser` in the host's identity file. Git author name/email are separate
+from the account name.
 
 The shared `configuration.nix` and `home.nix` match upstream. Personal modules
 use Nix's normal module merging and explicit overrides. The host owns the full
