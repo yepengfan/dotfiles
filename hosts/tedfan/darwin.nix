@@ -23,6 +23,10 @@ in
   programs.bash.enable = false;
   documentation.info.enable = false;
   environment.shells = [ "/opt/homebrew/bin/zsh" ];
+  # Disabling nix-darwin's zsh module also disables its installer-file allowlist.
+  environment.etc."zshenv".knownSha256Hashes = [
+    "d07015be6875f134976fce84c6c7a77b512079c1c5f9594dfa65c70b7968b65f" # Determinate installer
+  ];
   environment.etc."zshenv".text = ''
     if [[ -o rcs ]]; then
       if [[ -z "''${__NIX_DARWIN_SET_ENVIRONMENT_DONE-}" ]]; then

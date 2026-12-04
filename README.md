@@ -44,33 +44,22 @@ Running the switch builds:
 
 ## Fresh-machine setup
 
-On a brand new Mac, from a bare clone of this repo:
+On a fresh Apple Silicon Mac, run this in Terminal:
 
 ```sh
-git clone https://github.com/yepengfan/dotfiles.git
-cd dotfiles
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/yepengfan/dotfiles/main/install.sh)"
 ```
 
-Before you run it: review "Make it yours" below.
-Change the host label or CPU architecture if needed, and read the Homebrew cleanup warning.
-Sign in to the Mac App Store before running `bootstrap.sh` so Homebrew Bundle can
-install the apps declared in `homebrew.masApps`. If any are missing, interactive
-bootstrap opens the App Store and asks you to confirm sign-in before activation.
+The installer waits for Apple's Command Line Tools if needed, clones into
+`~/.dotfiles`, and runs `bootstrap.sh`. To resume an existing checkout, run
+`cd ~/.dotfiles && ./bootstrap.sh`. Bootstrap installs Determinate Nix, sets
+the local account name, activates the locked host configuration, and sets up
+the Automic Vault CLI. Complete any macOS authorization dialogs. If the App
+Store opens, sign in and quit it to continue. If Vault opens for CLI setup,
+finish the installation in its window. Bootstrap resumes automatically.
 
-```sh
-./bootstrap.sh
-```
-
-`bootstrap.sh` does four things, in order:
-
-1. Installs Determinate Nix, if it isn't already installed.
-2. Symlinks this repo to `~/.dotfiles`.
-   This has to happen before the first build, because `home.nix` points at config files through `~/.dotfiles`.
-3. Checks the `user` configured in `flake.nix` against your actual macOS username, and offers to fix it for you if they differ.
-4. Runs the first `darwin-rebuild switch`.
-   It fetches the `darwin-rebuild` tool from the nix-darwin 26.05 release branch, then applies this repo's locked flake config.
-
-After that, `darwin-rebuild` exists and you're on the normal workflow below.
+Review the Homebrew cleanup warning below before applying this to an existing
+machine. After setup, use `./rebuild.sh` for later changes.
 
 ### Validate without applying
 
@@ -108,7 +97,7 @@ After applying the configuration, new login sessions use
 This repo is mine.
 If you clone it, review these before you run `bootstrap.sh`:
 
-- **Account identity**: edit `hosts/tedfan/identity.nix`. `macUser` is the local macOS account; `githubUser` is the GitHub namespace. `bootstrap.sh` offers to personalize only `macUser`.
+- **Account identity**: edit `hosts/tedfan/identity.nix`. `macUser` is the local macOS account; `githubUser` is the GitHub namespace. `bootstrap.sh` automatically personalizes only `macUser`.
 - **Host label** `"mac"`, in three places: `flake.nix` (the `darwinConfigurations."mac"` name), `rebuild.sh` (the `#mac` at the end of the flake reference), and `bootstrap.sh`'s first-switch command (also `#mac`).
   All three have to match.
 - **CPU architecture**, `hostPlatform` in `configuration.nix` (see Prerequisites above).
