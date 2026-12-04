@@ -6,6 +6,16 @@ let
   brewfile = pkgs.writeText "Brewfile" config.homebrew.brewfile;
 in
 {
+  system.defaults.trackpad.TrackpadThreeFingerDrag = true;
+  system.keyboard = {
+    enableKeyMapping = true;
+    # Caps Lock to right Control, matching the host's existing modifier setting.
+    userKeyMapping = [{
+      HIDKeyboardModifierMappingSrc = 30064771129;
+      HIDKeyboardModifierMappingDst = 30064771300;
+    }];
+  };
+
   home-manager.backupFileExtension = "hm-bak";
 
   # Homebrew supplies interactive shells; Nix still generates system settings.

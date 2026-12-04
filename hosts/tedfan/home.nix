@@ -71,6 +71,16 @@ in
   # Keep upstream prompt settings; initialize the Homebrew binary in .zshrc.local.
   programs.starship.enableZshIntegration = false;
 
+  # Merge individual shortcuts so other keyboard shortcuts survive activation.
+  home.activation.configureSpotlightShortcut = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    shortcut() {
+      run /usr/bin/defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add "$1" \
+        "<dict><key>enabled</key><true/><key>value</key><dict><key>type</key><string>standard</string><key>parameters</key><array><integer>32</integer><integer>49</integer><integer>$2</integer></array></dict></dict>"
+    }
+    shortcut 60 1048576 # Command-Space selects the previous input source.
+    shortcut 64 262144  # Control-Space opens Spotlight.
+  '';
+
   # Vault reviews a regular file at a stable canonical path.
   home.activation.installPrPublisher = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     run /bin/mkdir -p "$HOME/.local/bin"
