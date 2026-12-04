@@ -6,6 +6,9 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 echo "==> Step 1: Determinate Nix"
+if ! command -v nix >/dev/null 2>&1 && [[ -x /nix/var/nix/profiles/default/bin/nix ]]; then
+  export PATH="/nix/var/nix/profiles/default/bin:$PATH"
+fi
 if command -v nix >/dev/null 2>&1; then
   echo "    nix already installed, skipping"
 else
@@ -31,16 +34,8 @@ while IFS= read -r app_id; do
 done <<< "$MAS_APP_IDS"
 if "$missing_store_app"; then
   echo "==> Mac App Store sign-in is required to restore the declared apps"
-  if [[ ! -t 0 ]]; then
-    echo "    Sign in to the Mac App Store and rerun ./bootstrap.sh in an interactive terminal." >&2
-    exit 1
-  fi
-  open -a "App Store"
-  if ! read -r -p "    Have you signed in to the Mac App Store? [y/N] " app_store_ready ||
-     [[ "$app_store_ready" != [yY] ]]; then
-    echo "    Sign in to the Mac App Store, then rerun ./bootstrap.sh." >&2
-    exit 1
-  fi
+  echo "    Sign in if needed, then quit the App Store (Command-Q) to continue."
+  open -W -a "App Store"
 fi
 
 echo "==> Step 2: symlink this repo to ~/.dotfiles"
@@ -65,15 +60,12 @@ if [ -z "$FLAKE_USER" ]; then
   echo "    Edit hosts/tedfan/identity.nix yourself before continuing."
   exit 1
 elif [ "$FLAKE_USER" != "$REAL_USER" ]; then
-  echo "    identity.nix is configured for user \"$FLAKE_USER\", but you are \"$REAL_USER\"."
-  read -r -p "    Rewrite identity.nix's \"macUser = \" line to \"$REAL_USER\"? [y/N] " REPLY
-  if [ "$REPLY" = "y" ] || [ "$REPLY" = "Y" ]; then
-    sed -i '' -E "s/^([[:space:]]*macUser = \")[^\"]+(\";.*)/\1${REAL_USER}\2/" "$IDENTITY_FILE"
-    echo "    Updated. Review the change with: git diff hosts/tedfan/identity.nix"
-  else
-    echo "    Skipped. Edit the single \"macUser = \" line in hosts/tedfan/identity.nix yourself before continuing."
+  if [[ ! "$REAL_USER" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    echo "    Cannot safely substitute macOS account name: $REAL_USER" >&2
     exit 1
   fi
+  sed -i '' -E "s/^([[:space:]]*macUser = \")[^\"]+(\";.*)/\1${REAL_USER}\2/" "$IDENTITY_FILE"
+  echo "    Configured macUser for $REAL_USER."
 else
   echo "    identity.nix already matches \"$REAL_USER\", nothing to do."
 fi
@@ -95,11 +87,7 @@ echo "==> Step 5: Automic Vault GitHub CLI setup"
 open -a "Automic Vault"
 if [[ ! -x /usr/local/bin/av ]]; then
   echo "    Complete Automic Vault's CLI installation in the app (administrator authentication required)."
-  read -r -p "    Press Enter when the CLI installation is complete. "
-fi
-if [[ ! -x /usr/local/bin/av ]]; then
-  echo "    Automic Vault CLI is missing. Complete its installation, then re-run ./bootstrap.sh." >&2
-  exit 1
+  until [[ -x /usr/local/bin/av ]]; do sleep 2; done
 fi
 /usr/local/bin/av harden gh
 /usr/local/bin/av doctor gh
