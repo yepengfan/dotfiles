@@ -5,6 +5,7 @@ let
   brewfile = pkgs.writeText "Brewfile" config.homebrew.brewfile;
 in
 {
+  system.defaults.NSGlobalDomain.ApplePressAndHoldEnabled = false;
   system.defaults.finder.ShowPathbar = true;
   system.defaults.trackpad.TrackpadThreeFingerDrag = true;
   system.keyboard = {
