@@ -1,7 +1,7 @@
 { config, lib, pkgs, ... }:
 
 let
-  inherit (import ./identity.nix) githubUser macUser;
+  inherit (import ./identity.nix) macUser;
   inherit (config.homebrew) prefix user;
   brewfile = pkgs.writeText "Brewfile" config.homebrew.brewfile;
 in
@@ -48,24 +48,13 @@ in
     fi
   '';
 
-  nix-homebrew = {
-    autoMigrate = true;
-    taps."${githubUser}/homebrew-dotfiles" = pkgs.runCommandLocal "dotfiles-homebrew-tap" {} ''
-      mkdir -p "$out"
-      cp -R ${./homebrew}/. "$out/"
-    '';
-  };
+  nix-homebrew.autoMigrate = true;
 
   # Bundle's install --force-cleanup path ignores cleanup type filters.
   # Run the explicit cleanup command so App Store apps are preserved.
   system.activationScripts.homebrew.text = lib.mkIf config.homebrew.enable (lib.mkForce ''
     # mkForce replaces the combined activation, including nix-homebrew's setup hook.
     ${config.system.activationScripts.setup-homebrew.text}
-    ${lib.optionalString config.nix-homebrew.mutableTaps ''
-      # nix-homebrew creates Taps as root when staging the local tap on a fresh Mac.
-      # Bundle needs to create sibling namespaces as the Homebrew user.
-      /usr/sbin/chown -h ${lib.escapeShellArg user} ${lib.escapeShellArg "${config.nix-homebrew.prefixes.${prefix}.library}/Taps"}
-    ''}
     echo >&2 "Homebrew bundle..."
     if [ -f "${prefix}/bin/brew" ]; then
       PATH="${prefix}/bin:${lib.makeBinPath [ pkgs.mas ]}:$PATH" \
@@ -85,7 +74,6 @@ in
     taps = [
       "automic-vault/isotopes"
       "databricks/tap"
-      "${githubUser}/dotfiles"
       "stablyai/orca"
     ];
     # Homebrew also loads the unversioned definition when inspecting Core Tools v4.
@@ -179,7 +167,6 @@ in
       "font-jetbrains-mono-nerd-font"
       "font-symbols-only-nerd-font"
       "google-drive"
-      "${githubUser}/dotfiles/ice-2"
       "input-source-pro"
       "istat-menus"
       "maccy"
@@ -189,6 +176,7 @@ in
       "opensuperwhisper"
       "session-manager-plugin"
       "stablyai/orca/orca"
+      "thaw"
       "thebrowsercompany-dia"
       "ticktick"
       "typora"

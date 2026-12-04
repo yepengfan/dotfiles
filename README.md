@@ -97,7 +97,7 @@ After applying the configuration, new login sessions use
 This repo is mine.
 If you clone it, review these before you run `bootstrap.sh`:
 
-- **Account identity**: edit `hosts/tedfan/identity.nix`. `macUser` is the local macOS account; `githubUser` is the GitHub namespace. `bootstrap.sh` automatically personalizes only `macUser`.
+- **Account identity**: edit `hosts/tedfan/identity.nix`. `macUser` is the local macOS account. `bootstrap.sh` automatically personalizes only `macUser`.
 - **Host label** `"mac"`, in three places: `flake.nix` (the `darwinConfigurations."mac"` name), `rebuild.sh` (the `#mac` at the end of the flake reference), and `bootstrap.sh`'s first-switch command (also `#mac`).
   All three have to match.
 - **CPU architecture**, `hostPlatform` in `configuration.nix` (see Prerequisites above).
