@@ -86,6 +86,7 @@ in
       "automic-vault/isotopes"
       "databricks/tap"
       "${githubUser}/dotfiles"
+      "stablyai/orca"
     ];
     # Homebrew also loads the unversioned definition when inspecting Core Tools v4.
     # Use the native DSL for item-specific tap trust, without installing that formula.
@@ -187,6 +188,7 @@ in
       "obsidian"
       "opensuperwhisper"
       "session-manager-plugin"
+      "stablyai/orca/orca"
       "thebrowsercompany-dia"
       "ticktick"
       "typora"
