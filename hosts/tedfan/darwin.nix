@@ -186,6 +186,7 @@ in
       "obsidian"
       "opensuperwhisper"
       "session-manager-plugin"
+      "steam"
       "thebrowsercompany-dia"
       "ticktick"
       "typora"
