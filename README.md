@@ -47,11 +47,11 @@ Running the switch builds:
 On a fresh Apple Silicon Mac, run this in Terminal:
 
 ```sh
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/yepengfan/dotfiles/main/install.sh)"
+git clone https://github.com/yepengfan/dotfiles.git ~/.dotfiles && ~/.dotfiles/bootstrap.sh
 ```
 
-The installer waits for Apple's Command Line Tools if needed, clones into
-`~/.dotfiles`, and runs `bootstrap.sh`. To resume an existing checkout, run
+If macOS prompts to install Command Line Tools, finish installation and rerun
+the command. If the repository is already cloned, resume with
 `cd ~/.dotfiles && ./bootstrap.sh`. Bootstrap installs Determinate Nix, sets
 the local account name, activates the locked host configuration, and sets up
 the Automic Vault CLI. Complete any macOS authorization dialogs. If the App
