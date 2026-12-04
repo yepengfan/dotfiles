@@ -60,6 +60,11 @@ in
   system.activationScripts.homebrew.text = lib.mkIf config.homebrew.enable (lib.mkForce ''
     # mkForce replaces the combined activation, including nix-homebrew's setup hook.
     ${config.system.activationScripts.setup-homebrew.text}
+    ${lib.optionalString config.nix-homebrew.mutableTaps ''
+      # nix-homebrew creates Taps as root when staging the local tap on a fresh Mac.
+      # Bundle needs to create sibling namespaces as the Homebrew user.
+      /usr/sbin/chown -h ${lib.escapeShellArg user} ${lib.escapeShellArg "${config.nix-homebrew.prefixes.${prefix}.library}/Taps"}
+    ''}
     echo >&2 "Homebrew bundle..."
     if [ -f "${prefix}/bin/brew" ]; then
       PATH="${prefix}/bin:${lib.makeBinPath [ pkgs.mas ]}:$PATH" \
