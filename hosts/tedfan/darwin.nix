@@ -1,8 +1,7 @@
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, user, ... }:
 
 let
-  inherit (import ./identity.nix) macUser;
-  inherit (config.homebrew) prefix user;
+  inherit (config.homebrew) prefix;
   brewfile = pkgs.writeText "Brewfile" config.homebrew.brewfile;
 in
 {
@@ -43,8 +42,8 @@ in
       echo "Homebrew zsh is missing; cannot set the login shell." >&2
       exit 1
     fi
-    if [[ "$(dscl . -read /Users/${macUser} UserShell)" != "UserShell: /opt/homebrew/bin/zsh" ]]; then
-      dscl . -create /Users/${macUser} UserShell /opt/homebrew/bin/zsh
+    if [[ "$(dscl . -read /Users/${user} UserShell)" != "UserShell: /opt/homebrew/bin/zsh" ]]; then
+      dscl . -create /Users/${user} UserShell /opt/homebrew/bin/zsh
     fi
   '';
 
@@ -58,7 +57,7 @@ in
     echo >&2 "Homebrew bundle..."
     if [ -f "${prefix}/bin/brew" ]; then
       PATH="${prefix}/bin:${lib.makeBinPath [ pkgs.mas ]}:$PATH" \
-        sudo --preserve-env=PATH --user=${lib.escapeShellArg user} --set-home \
+        sudo --preserve-env=PATH --user=${lib.escapeShellArg config.homebrew.user} --set-home \
         env HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_BUNDLE_NO_UPGRADE=1 \
         brew bundle cleanup --install --force --zap --no-mas --file=${brewfile}
     else

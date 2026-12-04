@@ -16,11 +16,7 @@
 
   outputs = inputs@{ self, nix-darwin, nix-homebrew, home-manager, nixpkgs }:
     let
-      identity = import ./hosts/tedfan/identity.nix;
-      user = identity.macUser;
-    in
-    {
-      darwinConfigurations."mac" = nix-darwin.lib.darwinSystem {
+      mkMac = user: nix-darwin.lib.darwinSystem {
         specialArgs = { inherit user; };
         modules = [
           ./configuration.nix
@@ -37,6 +33,13 @@
             ];
           }
         ];
+      };
+    in
+    {
+      darwinConfigurations = rec {
+        mac = mac-tedfan;
+        mac-tedfan = mkMac "tedfan";
+        mac-yepengfan = mkMac "yepengfan";
       };
     };
 }

@@ -8,17 +8,17 @@ personal settings. Both remain in the same repository and lockfile.
 
 | Configuration | Source |
 | --- | --- |
-| Local macOS account, Git author | `hosts/tedfan/identity.nix` |
+| Git author | `hosts/tedfan/identity.nix` |
 | Homebrew inventory and upgrade policy | `hosts/tedfan/darwin.nix` |
 | Git/delta, aliases, agent links, optional-resource overrides | `hosts/tedfan/home.nix` |
 | Login and interactive shell, Claude settings, agent instructions, Herdr preferences | `hosts/tedfan/files/` |
 | WezTerm font fallback, native title bar, and opaque windows | `hosts/tedfan/files/.config/wezterm/wezterm.lua` |
 | Shared system and Home Manager defaults | `configuration.nix`, `home.nix`, `home/` |
-| Host selection and module composition | `flake.nix` |
+| macOS account outputs and module composition | `flake.nix` |
 
-`macUser` is the local macOS login account (`tedfan`). Bootstrap personalizes
-only `macUser` in the host's identity file. Git author name/email are separate
-from the account name.
+Bootstrap and rebuild choose the `mac-<username>` flake output from the local
+macOS account. The `tedfan` and `yepengfan` outputs share the same host modules
+and Git author settings.
 
 The shared `configuration.nix` and `home.nix` match upstream. Personal modules
 use Nix's normal module merging and explicit overrides. The host owns the full
@@ -145,13 +145,13 @@ Validate the proposed configuration:
 
 ```sh
 nix --extra-experimental-features 'nix-command flakes' flake check --no-build
-nix --extra-experimental-features 'nix-command flakes' build .#darwinConfigurations.mac.system
+nix --extra-experimental-features 'nix-command flakes' build ".#darwinConfigurations.mac-$(id -un).system"
 ```
 
 Preview the resulting Homebrew cleanup before applying a changed inventory:
 
 ```sh
-nix --extra-experimental-features 'nix-command flakes' eval --raw .#darwinConfigurations.mac.config.homebrew.brewfile | HOMEBREW_NO_AUTO_UPDATE=1 brew bundle cleanup --no-mas --file=-
+nix --extra-experimental-features 'nix-command flakes' eval --raw ".#darwinConfigurations.mac-$(id -un).config.homebrew.brewfile" | HOMEBREW_NO_AUTO_UPDATE=1 brew bundle cleanup --no-mas --file=-
 ```
 
 Run affected application checks, then commit conflict resolutions if needed,

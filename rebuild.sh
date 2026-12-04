@@ -6,4 +6,5 @@ if [[ "$(cd "$HOME/.dotfiles" 2>/dev/null && pwd -P)" != "$DIR" ]]; then
   exit 1
 fi
 export PATH="/run/current-system/sw/bin:$PATH"
-exec sudo darwin-rebuild switch --flake "$DIR#mac" "$@"
+CONFIG="mac-$(id -un)"
+exec sudo darwin-rebuild switch --flake "$DIR#$CONFIG" "$@"

@@ -52,8 +52,8 @@ git clone https://github.com/yepengfan/dotfiles.git ~/.dotfiles && ~/.dotfiles/b
 
 If macOS prompts to install Command Line Tools, finish installation and rerun
 the command. If the repository is already cloned, resume with
-`cd ~/.dotfiles && ./bootstrap.sh`. Bootstrap installs Determinate Nix, sets
-the local account name, activates the locked host configuration, and sets up
+`cd ~/.dotfiles && ./bootstrap.sh`. Bootstrap installs Determinate Nix, selects
+the host configuration for the current account, activates it, and sets up
 the Automic Vault CLI. Complete any macOS authorization dialogs. If the App
 Store opens, sign in and quit it to continue. If Vault opens for CLI setup,
 finish the installation in its window. Bootstrap resumes automatically.
@@ -67,10 +67,8 @@ Once Nix is installed (`bootstrap.sh` step 1 handles that), you can check that t
 
 ```sh
 nix flake check --no-build
-nix build .#darwinConfigurations.mac.system --dry-run
+nix build ".#darwinConfigurations.mac-$(id -un).system" --dry-run
 ```
-
-If you renamed the host label in "Make it yours", substitute your label for `mac` in these commands.
 
 ## Daily use
 
@@ -97,9 +95,9 @@ After applying the configuration, new login sessions use
 This repo is mine.
 If you clone it, review these before you run `bootstrap.sh`:
 
-- **Account identity**: edit `hosts/tedfan/identity.nix`. `macUser` is the local macOS account. `bootstrap.sh` automatically personalizes only `macUser`.
-- **Host label** `"mac"`, in three places: `flake.nix` (the `darwinConfigurations."mac"` name), `rebuild.sh` (the `#mac` at the end of the flake reference), and `bootstrap.sh`'s first-switch command (also `#mac`).
-  All three have to match.
+- **macOS account**. Bootstrap and rebuild select `mac-tedfan` or `mac-yepengfan`
+  from the current login. For another account, add a `mac-<username>` output
+  in `flake.nix` using `mkMac`. The `mac` output is an alias for `mac-tedfan`.
 - **CPU architecture**, `hostPlatform` in `configuration.nix` (see Prerequisites above).
 
 **Git identity:** the shared Home Manager module leaves this unset. This fork's
