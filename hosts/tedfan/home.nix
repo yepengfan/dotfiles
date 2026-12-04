@@ -79,6 +79,10 @@ in
     }
     shortcut 60 1048576 # Command-Space selects the previous input source.
     shortcut 64 262144  # Control-Space opens Spotlight.
+    # Apply symbolic hotkeys to the active login session after writing preferences.
+    if /bin/launchctl print "gui/$(/usr/bin/id -u)" >/dev/null 2>&1; then
+      run /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u
+    fi
   '';
 
   # Vault reviews a regular file at a stable canonical path.
