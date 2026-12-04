@@ -72,13 +72,20 @@ in
   programs.starship.enableZshIntegration = false;
 
   # Merge individual shortcuts so other keyboard shortcuts survive activation.
-  home.activation.configureSpotlightShortcut = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+  home.activation.configureKeyboardShortcuts = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     shortcut() {
-      run /usr/bin/defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add "$1" \
-        "<dict><key>enabled</key><true/><key>value</key><dict><key>type</key><string>standard</string><key>parameters</key><array><integer>32</integer><integer>49</integer><integer>$2</integer></array></dict></dict>"
+      local id="$1" enabled="$2" character="$3" keycode="$4" modifiers="$5"
+      run /usr/bin/defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add "$id" \
+        "<dict><key>enabled</key><$enabled/><key>value</key><dict><key>type</key><string>standard</string><key>parameters</key><array><integer>$character</integer><integer>$keycode</integer><integer>$modifiers</integer></array></dict></dict>"
     }
-    shortcut 60 1048576 # Command-Space selects the previous input source.
-    shortcut 64 262144  # Control-Space opens Spotlight.
+    shortcut 60 true 32 49 1048576 # Command-Space selects the previous input source.
+    shortcut 64 true 32 49 262144  # Control-Space opens Spotlight.
+    # Leave screenshot shortcuts available for Xnip.
+    shortcut 28 false 51 20 1179648  # Full screen to file
+    shortcut 29 false 51 20 1441792  # Full screen to clipboard
+    shortcut 30 false 52 21 1179648  # Selection to file
+    shortcut 31 false 52 21 1441792  # Selection to clipboard
+    shortcut 184 false 53 23 1179648 # Screenshot toolbar
     # Apply symbolic hotkeys to the active login session after writing preferences.
     if /bin/launchctl print "gui/$(/usr/bin/id -u)" >/dev/null 2>&1; then
       run /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u
