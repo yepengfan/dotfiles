@@ -85,7 +85,6 @@ in
     taps = [
       "automic-vault/isotopes"
       "databricks/tap"
-      "wxtsky/tap"
       "${githubUser}/dotfiles"
     ];
     # Homebrew also loads the unversioned definition when inspecting Core Tools v4.
@@ -192,7 +191,6 @@ in
       "typora"
       "wetype"
       "wezterm"
-      "wxtsky/tap/codeisland"
       "zed"
       "zen"
       "zulu@17"
