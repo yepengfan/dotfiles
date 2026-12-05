@@ -124,7 +124,6 @@ in
       "nss"
       "nvm"
       { name = "openssl@3"; link = true; }
-      "p7zip"
       "php@8.1"
       "pi-coding-agent"
       "pipx"
