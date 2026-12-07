@@ -9,6 +9,8 @@ let
   };
 in
 {
+  imports = [ ./iphone-backup.nix ];
+
   # Homebrew owns software; retain only Home Manager's environment metadata.
   home.packages = lib.mkForce [ config.home.sessionVariablesPackage ];
   fonts.fontconfig.enable = lib.mkForce false;

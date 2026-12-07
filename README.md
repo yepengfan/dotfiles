@@ -90,6 +90,30 @@ existing Homebrew packages. Node versions remain managed by nvm.
 After applying the configuration, new login sessions use
 `/opt/homebrew/bin/zsh`. macOS's `/bin/zsh` remains available as a fallback.
 
+### Finder iPhone backups on the Synology
+
+For the `yepengfan` account, rebuild sets Finder's
+`~/Library/Application Support/MobileSync/Backup` path to
+`/Volumes/Volume1/iPhoneBackup`. In Finder, connect to
+`smb://yepeng-ds1522._smb._tcp.local/Volume1` and confirm it mounts at
+`/Volumes/Volume1`. The rebuild creates the destination on that share if needed.
+
+For the first setup, wait for any backup or sync to finish and disconnect the
+iPhone from Finder, including over Wi-Fi. If `MobileSync` already contains a
+`Backup` folder, use Finder to rename it to an unused name such as
+`Backup-local` in the same folder. Existing backups remain in that folder.
+Then run `cd ~/.dotfiles && ./rebuild.sh` from a terminal with Full Disk Access.
+
+Keep the share mounted while using Finder for backups. If it disconnects,
+the installed link stays in place and the backup destination is unavailable
+until you reconnect the share at the same path.
+
+For another Mac, import the [Home Manager module](modules/finder-iphone-backup.nix)
+and set `services.finderIPhoneBackup` in that Mac's configuration. The
+[host settings](hosts/tedfan/iphone-backup.nix) show how to set the SMB source,
+mount point and destination directory for a specific account. Use
+`/sbin/mount -t smbfs` to find the source and mount point.
+
 ## Make it yours
 
 This repo is mine.
