@@ -1,4 +1,4 @@
-{ config, lib, ... }:
+{ config, lib, pkgs, user, ... }:
 
 let
   identity = import ./identity.nix;
@@ -7,6 +7,58 @@ let
     source = lib.mkForce (config.lib.file.mkOutOfStoreSymlink "${dotfiles}/hosts/tedfan/${rel}");
     force = true;
   };
+  configureIPhoneBackup = pkgs.writeShellScript "configure-iphone-backup" ''
+    set -euo pipefail
+
+    share=/Volumes/Volume1
+    source=//yepengfan@yepeng-ds1522._smb._tcp.local/Volume1
+    target="$share/iPhoneBackup"
+    mobile_sync="$HOME/Library/Application Support/MobileSync"
+    backup="$mobile_sync/Backup"
+
+    if ! /sbin/mount | /usr/bin/grep -F "$source on $share (smbfs," >/dev/null; then
+      echo "iPhone backup setup skipped. Mount the Synology Volume1 share at $share and rebuild." >&2
+      exit 0
+    fi
+
+    if ! /bin/mkdir -p "$mobile_sync" || ! /bin/ls -A "$mobile_sync" >/dev/null; then
+      echo "iPhone backup setup skipped. Run the rebuild from a terminal with Full Disk Access." >&2
+      exit 0
+    fi
+
+    if [[ -L "$backup" && "$(/usr/bin/readlink "$backup")" == "$target" ]]; then
+      linked=true
+    elif [[ -e "$backup" || -L "$backup" ]]; then
+      echo "iPhone backup setup skipped. Preserve the existing $backup under another name with the iPhone disconnected, then rebuild." >&2
+      exit 0
+    else
+      linked=false
+    fi
+
+    # Work relative to the mounted share so an unmount cannot redirect mkdir
+    # to the local filesystem between mount verification and directory creation.
+    cd -P "$share"
+    if ! /bin/df -P . | /usr/bin/awk -v source="$source" -v share="$share" '
+      NR == 2 && $1 == source && $NF == share { found = 1 }
+      END { exit !found }
+    '; then
+      echo "iPhone backup setup skipped. The Synology Volume1 mount changed." >&2
+      exit 0
+    fi
+
+    if [[ ! -e iPhoneBackup && ! -L iPhoneBackup ]]; then
+      /bin/mkdir iPhoneBackup
+    fi
+    if [[ -L iPhoneBackup || ! -d iPhoneBackup || ! -w iPhoneBackup ||
+          "$(/usr/bin/stat -f %d iPhoneBackup)" != "$(/usr/bin/stat -f %d .)" ]]; then
+      echo "iPhone backup setup skipped. $target must be a writable directory on the Synology share." >&2
+      exit 0
+    fi
+
+    if [[ "$linked" == false ]]; then
+      ${pkgs.coreutils}/bin/ln -sT -- "$target" "$backup"
+    fi
+  '';
 in
 {
   # Homebrew owns software; retain only Home Manager's environment metadata.
@@ -99,6 +151,12 @@ in
       run /usr/bin/install -m 0755 ${./files/bin/publish-pr} "$HOME/.local/bin/publish-pr"
     fi
   '';
+
+  home.activation.configureIPhoneBackup = lib.mkIf (user == "yepengfan") (
+    lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      run ${configureIPhoneBackup}
+    ''
+  );
 
   home.file = {
     # Expose only the protected npm launcher ahead of nvm's selected version.
