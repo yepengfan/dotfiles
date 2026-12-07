@@ -108,6 +108,12 @@ Keep the share mounted while using Finder for backups. If it disconnects,
 the installed link stays in place and the backup destination is unavailable
 until you reconnect the share at the same path.
 
+For another Mac, import the [Home Manager module](modules/finder-iphone-backup.nix)
+and set `services.finderIPhoneBackup` in that Mac's configuration. The
+[host settings](hosts/tedfan/iphone-backup.nix) show how to set the SMB source,
+mount point and destination directory for a specific account. Use
+`/sbin/mount -t smbfs` to find the source and mount point.
+
 ## Make it yours
 
 This repo is mine.
