@@ -177,6 +177,7 @@ in
       "opensuperwhisper"
       "session-manager-plugin"
       "stablyai/orca/orca"
+      "steam"
       "thaw"
       "thebrowsercompany-dia"
       "ticktick"
