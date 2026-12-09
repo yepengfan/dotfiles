@@ -181,7 +181,6 @@ in
       "thebrowsercompany-dia"
       "ticktick"
       "typora"
-      "wetype"
       "wezterm"
       "zed"
       "zen"
