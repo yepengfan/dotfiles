@@ -88,6 +88,14 @@ Upstream's Pi resources remain in the repository but are disabled for this host;
 the upstream permission-shortcut aliases `cc` and `co` are removed at shell
 startup. New upstream aliases can still merge normally.
 
+macOS input defaults in `hosts/tedfan/darwin.nix` enable Australian English and
+built-in Chinese Xiaohe Shuangpin across all macOS outputs, keep the Input
+Source menu visible in the menu bar, and hide the input source name text next to
+its icon (`com.apple.menuextra.textinput` `ModeNameVisible = false`). Activation
+reloads `TextInputMenuAgent` when running so menu bar input defaults apply
+immediately; on a fresh Mac, log out and back in if `HIToolbox` caches the prior
+session's input list.
+
 Secrets remain optional local inputs at `~/.zsh/secrets.zsh` and
 `~/.config/no-mistakes/bitbucket.env`. Generated hooks, sessions, sockets, caches
 and downloaded runtimes stay outside the repository. Only Herdr's preferences
