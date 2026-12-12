@@ -8,6 +8,46 @@ in
   system.defaults.NSGlobalDomain.ApplePressAndHoldEnabled = false;
   system.defaults.finder.ShowPathbar = true;
   system.defaults.trackpad.TrackpadThreeFingerDrag = true;
+  # Unified macOS input sources and built-in Chinese Xiaohe Shuangpin settings.
+  # On a fresh Mac, log out and back in if HIToolbox caches the prior session's input list.
+  system.defaults.CustomUserPreferences = {
+    "com.apple.inputmethod.CoreChineseEngineFramework" = {
+      shuangpinLayout = 4; # Xiaohe Shuangpin
+      AdjustWordFrequencyPinyin = true;
+      addSpacesForLatinWords = true;
+      candidateWindowDirection = 0;
+    };
+    "com.apple.HIToolbox" = {
+      AppleCurrentKeyboardLayoutInputSourceID = "com.apple.keylayout.Australian";
+      AppleEnabledInputSources = [
+        {
+          InputSourceKind = "Keyboard Layout";
+          "KeyboardLayout ID" = 15;
+          "KeyboardLayout Name" = "Australian";
+        }
+        {
+          "Bundle ID" = "com.apple.CharacterPaletteIM";
+          InputSourceKind = "Non Keyboard Input Method";
+        }
+        {
+          "Bundle ID" = "com.apple.PressAndHold";
+          InputSourceKind = "Non Keyboard Input Method";
+        }
+        {
+          "Bundle ID" = "com.apple.inputmethod.SCIM";
+          InputSourceKind = "Keyboard Input Method";
+        }
+        {
+          "Bundle ID" = "com.apple.inputmethod.SCIM";
+          "Input Mode" = "com.apple.inputmethod.SCIM.Shuangpin";
+          InputSourceKind = "Input Mode";
+        }
+      ];
+    };
+    "com.apple.TextInputMenu" = {
+      visible = true;
+    };
+  };
   system.keyboard = {
     enableKeyMapping = true;
     # Caps Lock to right Control, matching the host's existing modifier setting.

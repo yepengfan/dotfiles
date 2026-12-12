@@ -81,6 +81,7 @@ in
         "<dict><key>enabled</key><$enabled/><key>value</key><dict><key>type</key><string>standard</string><key>parameters</key><array><integer>$character</integer><integer>$keycode</integer><integer>$modifiers</integer></array></dict></dict>"
     }
     shortcut 60 true 32 49 1048576 # Command-Space selects the previous input source.
+    shortcut 61 true 32 49 786432  # Control-Option-Space selects the next source in Input menu.
     shortcut 64 true 32 49 262144  # Control-Space opens Spotlight.
     # Leave screenshot shortcuts available for Xnip.
     shortcut 28 false 51 20 1179648  # Full screen to file

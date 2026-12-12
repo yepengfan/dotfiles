@@ -9,8 +9,8 @@ personal settings. Both remain in the same repository and lockfile.
 | Configuration | Source |
 | --- | --- |
 | Git author | `hosts/tedfan/identity.nix` |
-| Homebrew inventory and upgrade policy | `hosts/tedfan/darwin.nix` |
-| Git/delta, aliases, agent links, optional-resource overrides | `hosts/tedfan/home.nix` |
+| Homebrew inventory, upgrade policy, macOS system/input defaults | `hosts/tedfan/darwin.nix` |
+| Git/delta, aliases, keyboard shortcuts, agent links, optional-resource overrides | `hosts/tedfan/home.nix` |
 | Login and interactive shell, Claude settings, agent instructions, Herdr preferences | `hosts/tedfan/files/` |
 | WezTerm font fallback, native title bar, and opaque windows | `hosts/tedfan/files/.config/wezterm/wezterm.lua` |
 | Shared system and Home Manager defaults | `configuration.nix`, `home.nix`, `home/` |
