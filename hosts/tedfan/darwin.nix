@@ -47,7 +47,14 @@ in
     "com.apple.TextInputMenu" = {
       visible = true;
     };
+    "com.apple.menuextra.textinput" = {
+      ModeNameVisible = false; # Hide the input source name next to the menu bar icon.
+    };
   };
+  # Reload the menu bar input agent when running so menu bar input defaults apply immediately.
+  system.activationScripts.userDefaults.text = lib.mkAfter ''
+    /usr/bin/killall -qu ${lib.escapeShellArg user} TextInputMenuAgent || true
+  '';
   system.keyboard = {
     enableKeyMapping = true;
     # Caps Lock to right Control, matching the host's existing modifier setting.
