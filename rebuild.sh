@@ -6,5 +6,12 @@ if [[ "$(cd "$HOME/.dotfiles" 2>/dev/null && pwd -P)" != "$DIR" ]]; then
   exit 1
 fi
 export PATH="/run/current-system/sw/bin:$PATH"
-CONFIG="mac-$(id -un)"
+# shellcheck source=scripts/darwin-target.sh
+. "$DIR/scripts/darwin-target.sh"
+if [[ ${1:-} && $1 != -* ]]; then
+  CONFIG="$(darwin_target "$1")"
+  shift
+else
+  CONFIG="$(darwin_target)"
+fi
 exec sudo darwin-rebuild switch --flake "$DIR#$CONFIG" "$@"

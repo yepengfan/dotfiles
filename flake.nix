@@ -16,7 +16,7 @@
 
   outputs = inputs@{ self, nix-darwin, nix-homebrew, home-manager, nixpkgs }:
     let
-      mkMac = user: nix-darwin.lib.darwinSystem {
+      mkMac = user: machineModules: nix-darwin.lib.darwinSystem {
         specialArgs = { inherit user; };
         modules = [
           ./configuration.nix
@@ -32,14 +32,21 @@
               ./hosts/tedfan/home.nix
             ];
           }
-        ];
+        ] ++ machineModules;
       };
     in
     {
       darwinConfigurations = rec {
         mac = mac-tedfan;
-        mac-tedfan = mkMac "tedfan";
-        mac-yepengfan = mkMac "yepengfan";
+        mac-tedfan = mkMac "tedfan" [ ];
+        mac-yepengfan = mkMac "yepengfan" [
+          ({ lib, ... }: {
+            services.tailscale.enable = false;
+            # Merge with the forced personal cask inventory.
+            homebrew.casks = lib.mkForce [ "tailscale-app" ];
+          })
+        ];
+        mac-yepengfan-mini = mkMac "yepengfan" [ ./hosts/tedfan/headless-mini.nix ];
       };
     };
 }

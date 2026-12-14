@@ -53,13 +53,14 @@ git clone https://github.com/yepengfan/dotfiles.git ~/.dotfiles && ~/.dotfiles/b
 If macOS prompts to install Command Line Tools, finish installation and rerun
 the command. If the repository is already cloned, resume with
 `cd ~/.dotfiles && ./bootstrap.sh`. Bootstrap installs Determinate Nix, selects
-the host configuration for the current account, activates it, and sets up
+the host configuration for the current account and Mac model, activates it, and sets up
 the Automic Vault CLI. Complete any macOS authorization dialogs. If the App
 Store opens, sign in and quit it to continue. If Vault opens for CLI setup,
 finish the installation in its window. Bootstrap resumes automatically.
 
 Review the Homebrew cleanup warning below before applying this to an existing
-machine. After setup, use `./rebuild.sh` for later changes.
+machine. After setup, use `./rebuild.sh` for later changes. For Tailscale,
+SSH, Screen Sharing, and Orca setup, see [Remote Mac mini setup](docs/fork-maintenance.md#remote-mac-mini-setup).
 
 ### Validate without applying
 
@@ -67,8 +68,10 @@ Once Nix is installed (`bootstrap.sh` step 1 handles that), you can check that t
 
 ```sh
 nix flake check --no-build
-nix build ".#darwinConfigurations.mac-$(id -un).system" --dry-run
+nix build .#darwinConfigurations.mac-yepengfan.system --dry-run
 ```
+
+Use `mac-yepengfan-mini` in the build command for the headless Mac mini.
 
 ## Daily use
 
@@ -119,9 +122,11 @@ mount point and destination directory for a specific account. Use
 This repo is mine.
 If you clone it, review these before you run `bootstrap.sh`:
 
-- **macOS account**. Bootstrap and rebuild select `mac-tedfan` or `mac-yepengfan`
-  from the current login. For another account, add a `mac-<username>` output
-  in `flake.nix` using `mkMac`. The `mac` output is an alias for `mac-tedfan`.
+- **macOS account and model**. Bootstrap and rebuild select
+  `mac-yepengfan-mini` on the Mac mini and `mac-yepengfan` on the MacBook
+  when run as `yepengfan`. Pass an output name as the first argument to
+  override detection. For another account, add a `mac-<username>` output in
+  `flake.nix` using `mkMac`. The `mac` output is an alias for `mac-tedfan`.
 - **CPU architecture**, `hostPlatform` in `configuration.nix` (see Prerequisites above).
 
 **Git identity:** the shared Home Manager module leaves this unset. This fork's
