@@ -26,10 +26,26 @@ accept a target as their first argument, for example
 
 ## Remote Mac mini setup
 
-1. On the Mac mini, plug in the HDMI dummy adapter and check that FileVault is
-   off and **System Settings > General > Sharing** has **Remote Login** and
-   **Screen Sharing** enabled for `yepengfan`. Run `./bootstrap.sh` on a fresh
-   Mac or `./rebuild.sh` from the canonical checkout on an existing one.
+Keep FileVault enabled for credential-bound protection of data at rest. After
+a cold boot, unlock the startup disk before relying on Tailscale, Screen Sharing,
+or Orca. Plan for a local unlock or a remote KVM. Apple silicon Macs on macOS 26
+or later also support FileVault unlock over SSH with Remote Login enabled and
+a supported network connection. Test that path using the mini's LAN address.
+[Apple's FileVault deployment guide](https://support.apple.com/en-eg/guide/deployment/dep82064ec40/web)
+lists the network requirements.
+
+Running with FileVault off allows the mini to start macOS without a disk
+unlock after an unattended restart. On Apple silicon, encryption remains
+hardware-bound, and turning FileVault off removes the user's credential
+requirement from disk decryption. A stolen mini therefore has weaker
+at-rest protection. If using this setup, keep the mini in a physically secured
+location and minimize the sensitive data and long-lived credentials stored on
+it. [Apple explains how FileVault protects the volume key](https://support.apple.com/guide/security/volume-encryption-with-filevault-sec4c6dc1b6e/1/web/1).
+
+1. On the Mac mini, plug in the HDMI dummy adapter and check that **System
+   Settings > General > Sharing** has **Remote Login** and **Screen Sharing**
+   enabled for `yepengfan`. Run `./bootstrap.sh` on a fresh Mac or
+   `./rebuild.sh` from the canonical checkout on an existing one.
    Bootstrap can require an attended desktop session for App Store and Vault
    setup.
 2. On the mini, run `sudo tailscale up`, follow the sign-in link, then get its
@@ -49,9 +65,9 @@ accept a target as their first argument, for example
 
    Connect with `ssh mini`. For the desktop, run
    `open "vnc://<tailscale-ip>"` on the MacBook and sign in with the mini's
-   macOS account. After a reboot, check SSH and Screen Sharing from the
-   MacBook before anyone signs in locally. On the mini, check the power
-   settings with `pmset -g custom`.
+   macOS account. After a reboot, unlock FileVault if enabled, then check SSH
+   and Screen Sharing from the MacBook. On the mini, check the power settings
+   with `pmset -g custom`.
 4. With Orca running on the mini, run `orca pair --address <tailscale-ip>`
    there and paste its link into **Settings > Remote Orca Servers > Add
    Server** on the MacBook. To start Orca over SSH before a desktop login, run
