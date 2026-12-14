@@ -4,7 +4,7 @@ let
   identity = import ./identity.nix;
   dotfiles = "${config.home.homeDirectory}/.dotfiles";
   link = rel: {
-    source = lib.mkForce (config.lib.file.mkOutOfStoreSymlink "${dotfiles}/hosts/tedfan/${rel}");
+    source = lib.mkForce (config.lib.file.mkOutOfStoreSymlink "${dotfiles}/hosts/yepengfan/${rel}");
     force = true;
   };
 in

@@ -8,15 +8,15 @@ personal settings. Both remain in the same repository and lockfile.
 
 | Configuration | Source |
 | --- | --- |
-| Git author | `hosts/tedfan/identity.nix` |
-| Homebrew inventory, upgrade policy, macOS system/input defaults | `hosts/tedfan/darwin.nix` |
-| Git/delta, aliases, keyboard shortcuts, agent links, optional-resource overrides | `hosts/tedfan/home.nix` |
-| Login and interactive shell, Claude settings, agent instructions, Herdr preferences | `hosts/tedfan/files/` |
-| WezTerm font fallback, native title bar, and opaque windows | `hosts/tedfan/files/.config/wezterm/wezterm.lua` |
+| Git author | `hosts/yepengfan/identity.nix` |
+| Homebrew inventory, upgrade policy, macOS system/input defaults | `hosts/yepengfan/darwin.nix` |
+| Git/delta, aliases, keyboard shortcuts, agent links, optional-resource overrides | `hosts/yepengfan/home.nix` |
+| Login and interactive shell, Claude settings, agent instructions, Herdr preferences | `hosts/yepengfan/files/` |
+| WezTerm font fallback, native title bar, and opaque windows | `hosts/yepengfan/files/.config/wezterm/wezterm.lua` |
 | Shared system and Home Manager defaults | `configuration.nix`, `home.nix`, `home/` |
 | macOS account outputs and module composition | `flake.nix` |
-| Mac mini power, Tailscale daemon, optional key-only SSH | `hosts/tedfan/headless-mini.nix` |
-| MacBook Tailscale menu bar app | `hosts/tedfan/macbook.nix` |
+| Mac mini power, Tailscale daemon, optional key-only SSH | `hosts/yepengfan/headless-mini.nix` |
+| MacBook Tailscale menu bar app | `hosts/yepengfan/macbook.nix` |
 
 For the `yepengfan` account, bootstrap and rebuild select
 `mac-yepengfan-mini` when macOS reports a Mac mini and `mac-yepengfan` on
@@ -79,7 +79,7 @@ ssh -o PreferredAuthentications=publickey mini
 ```
 
 On the mini, set `dotfiles.headless.sshKeyOnly = true;` inside the `config`
-block in `hosts/tedfan/headless-mini.nix` and rebuild. The mini will then
+block in `hosts/yepengfan/headless-mini.nix` and rebuild. The mini will then
 require a public key on new SSH connections. Run `sudo /usr/sbin/sshd -t` on
 the mini and repeat the key login test from the MacBook before closing the
 original session. To restore password login, remove the setting and rebuild
@@ -155,7 +155,7 @@ Upstream's Pi resources remain in the repository but are disabled for this host;
 the upstream permission-shortcut aliases `cc` and `co` are removed at shell
 startup. New upstream aliases can still merge normally.
 
-macOS input defaults in `hosts/tedfan/darwin.nix` enable Australian English and
+macOS input defaults in `hosts/yepengfan/darwin.nix` enable Australian English and
 built-in Chinese Xiaohe Shuangpin across all macOS outputs, keep the Input
 Source menu visible in the menu bar, and hide the input source name text next to
 its icon (`com.apple.menuextra.textinput` `ModeNameVisible = false`). Activation

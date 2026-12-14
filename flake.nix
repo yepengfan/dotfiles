@@ -20,7 +20,7 @@
         specialArgs = { inherit user; };
         modules = [
           ./configuration.nix
-          ./hosts/tedfan/darwin.nix
+          ./hosts/yepengfan/darwin.nix
           nix-homebrew.darwinModules.nix-homebrew
           home-manager.darwinModules.home-manager
           {
@@ -29,7 +29,7 @@
             home-manager.extraSpecialArgs = { inherit user; };
             home-manager.users.${user}.imports = [
               ./home.nix
-              ./hosts/tedfan/home.nix
+              ./hosts/yepengfan/home.nix
             ];
           }
         ] ++ machineModules;
@@ -37,10 +37,9 @@
     in
     {
       darwinConfigurations = rec {
-        mac = mac-tedfan;
-        mac-tedfan = mkMac "tedfan" [ ];
-        mac-yepengfan = mkMac "yepengfan" [ ./hosts/tedfan/macbook.nix ];
-        mac-yepengfan-mini = mkMac "yepengfan" [ ./hosts/tedfan/headless-mini.nix ];
+        mac = mac-yepengfan;
+        mac-yepengfan = mkMac "yepengfan" [ ./hosts/yepengfan/macbook.nix ];
+        mac-yepengfan-mini = mkMac "yepengfan" [ ./hosts/yepengfan/headless-mini.nix ];
       };
     };
 }

@@ -55,7 +55,7 @@ check_target() {
 
 check_target yepengfan "Mac mini" mac-yepengfan-mini
 check_target yepengfan "MacBook Pro" mac-yepengfan
-check_target tedfan "Mac mini" mac-tedfan
+check_target other-user "Mac mini" mac-other-user
 check_target yepengfan "" mac-yepengfan-mini mac-yepengfan-mini
 
 for script in rebuild bootstrap; do
