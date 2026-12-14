@@ -16,6 +16,7 @@ personal settings. Both remain in the same repository and lockfile.
 | Shared system and Home Manager defaults | `configuration.nix`, `home.nix`, `home/` |
 | macOS account outputs and module composition | `flake.nix` |
 | Mac mini power, Tailscale daemon, optional key-only SSH | `hosts/tedfan/headless-mini.nix` |
+| MacBook Tailscale menu bar app | `hosts/tedfan/macbook.nix` |
 
 For the `yepengfan` account, bootstrap and rebuild select
 `mac-yepengfan-mini` when macOS reports a Mac mini and `mac-yepengfan` on
@@ -32,8 +33,9 @@ accept a target as their first argument, for example
    Bootstrap can require an attended desktop session for App Store and Vault
    setup.
 2. On the mini, run `sudo tailscale up`, follow the sign-in link, then get its
-   address with `tailscale ip -4`. The system LaunchDaemon starts at boot,
-   before desktop login. In the [Tailscale Machines page](https://login.tailscale.com/admin/machines),
+   address with `tailscale ip -4`. nix-darwin supplies the Tailscale binary and
+   system LaunchDaemon so the mini can join the tailnet before desktop login.
+   In the [Tailscale Machines page](https://login.tailscale.com/admin/machines),
    open the mini's menu and choose **Disable key expiry**.
 3. On the MacBook Pro, apply its configuration and sign the Tailscale menu bar
    app into the same tailnet. Add this block near the top of `~/.ssh/config`,

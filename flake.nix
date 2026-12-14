@@ -39,13 +39,7 @@
       darwinConfigurations = rec {
         mac = mac-tedfan;
         mac-tedfan = mkMac "tedfan" [ ];
-        mac-yepengfan = mkMac "yepengfan" [
-          ({ lib, ... }: {
-            services.tailscale.enable = false;
-            # Merge with the forced personal cask inventory.
-            homebrew.casks = lib.mkForce [ "tailscale-app" ];
-          })
-        ];
+        mac-yepengfan = mkMac "yepengfan" [ ./hosts/tedfan/macbook.nix ];
         mac-yepengfan-mini = mkMac "yepengfan" [ ./hosts/tedfan/headless-mini.nix ];
       };
     };
