@@ -1,6 +1,6 @@
 # Personal configuration and upstream sync
 
-This fork is the source of truth for Ted's Mac. `main` is the reviewed, active
+This fork is the source of truth for the Mac mini and MacBook Pro. `main` is the reviewed, active
 configuration. Upstream supplies shared defaults; the selected host supplies
 personal settings. Both remain in the same repository and lockfile.
 
@@ -8,17 +8,100 @@ personal settings. Both remain in the same repository and lockfile.
 
 | Configuration | Source |
 | --- | --- |
-| Git author | `hosts/tedfan/identity.nix` |
-| Homebrew inventory, upgrade policy, macOS system/input defaults | `hosts/tedfan/darwin.nix` |
-| Git/delta, aliases, keyboard shortcuts, agent links, optional-resource overrides | `hosts/tedfan/home.nix` |
-| Login and interactive shell, Claude settings, agent instructions, Herdr preferences | `hosts/tedfan/files/` |
-| WezTerm font fallback, native title bar, and opaque windows | `hosts/tedfan/files/.config/wezterm/wezterm.lua` |
+| Git author | `hosts/yepengfan/identity.nix` |
+| Homebrew inventory, upgrade policy, macOS system/input defaults | `hosts/yepengfan/darwin.nix` |
+| Git/delta, aliases, keyboard shortcuts, agent links, optional-resource overrides | `hosts/yepengfan/home.nix` |
+| Login and interactive shell, Claude settings, agent instructions, Herdr preferences | `hosts/yepengfan/files/` |
+| WezTerm font fallback, native title bar, and opaque windows | `hosts/yepengfan/files/.config/wezterm/wezterm.lua` |
 | Shared system and Home Manager defaults | `configuration.nix`, `home.nix`, `home/` |
 | macOS account outputs and module composition | `flake.nix` |
+| Mac mini power, Tailscale daemon, optional key-only SSH | `hosts/yepengfan/headless-mini.nix` |
+| MacBook Tailscale menu bar app | `hosts/yepengfan/macbook.nix` |
 
-Bootstrap and rebuild choose the `mac-<username>` flake output from the local
-macOS account. The `tedfan` and `yepengfan` outputs share the same host modules
-and Git author settings.
+For the `yepengfan` account, bootstrap and rebuild select
+`mac-yepengfan-mini` when macOS reports a Mac mini and `mac-yepengfan` on
+the MacBook Pro. Other accounts default to `mac-<username>`. Both scripts
+accept a target as their first argument, for example
+`./bootstrap.sh mac-yepengfan-mini` or `./rebuild.sh mac-yepengfan-mini`.
+
+## Remote Mac mini setup
+
+Keep FileVault enabled for credential-bound protection of data at rest. After
+a cold boot, unlock the startup disk before relying on Tailscale, Screen Sharing,
+or Orca. Plan for a local unlock or a remote KVM. Apple silicon Macs on macOS 26
+or later also support FileVault unlock over SSH with Remote Login enabled and
+a supported network connection. Test that path using the mini's LAN address.
+[Apple's FileVault deployment guide](https://support.apple.com/en-eg/guide/deployment/dep82064ec40/web)
+lists the network requirements.
+
+Running with FileVault off allows the mini to start macOS without a disk
+unlock after an unattended restart. On Apple silicon, encryption remains
+hardware-bound, and turning FileVault off removes the user's credential
+requirement from disk decryption. A stolen mini therefore has weaker
+at-rest protection. If using this setup, keep the mini in a physically secured
+location and minimize the sensitive data and long-lived credentials stored on
+it. [Apple explains how FileVault protects the volume key](https://support.apple.com/guide/security/volume-encryption-with-filevault-sec4c6dc1b6e/1/web/1).
+
+1. On the Mac mini, plug in the HDMI dummy adapter and check that **System
+   Settings > General > Sharing** has **Remote Login** and **Screen Sharing**
+   enabled for `yepengfan`. Run `./bootstrap.sh` on a fresh Mac or
+   `./rebuild.sh` from the canonical checkout on an existing one.
+   Bootstrap can require an attended desktop session for App Store and Vault
+   setup.
+2. On the mini, run `sudo tailscale up`, follow the sign-in link, then get its
+   address with `tailscale ip -4`. nix-darwin supplies the Tailscale binary and
+   system LaunchDaemon so the mini can join the tailnet before desktop login.
+   In the [Tailscale Machines page](https://login.tailscale.com/admin/machines),
+   open the mini's menu and choose **Disable key expiry**.
+3. On the MacBook Pro, apply its configuration and sign the Tailscale menu bar
+   app into the same tailnet. Add this block near the top of `~/.ssh/config`,
+   substituting the mini's Tailscale IP or full MagicDNS name.
+
+   ```sshconfig
+   Host mini
+       HostName <tailscale-ip-or-full-magicdns-name>
+       User yepengfan
+   ```
+
+   Connect with `ssh mini`. For the desktop, run
+   `open "vnc://<tailscale-ip>"` on the MacBook and sign in with the mini's
+   macOS account. After a reboot, unlock FileVault if enabled, then check SSH
+   and Screen Sharing from the MacBook. On the mini, check the power settings
+   with `pmset -g custom`.
+4. With Orca running on the mini, run `orca pair --address <tailscale-ip>`
+   there and paste its link into **Settings > Remote Orca Servers > Add
+   Server** on the MacBook. To start Orca over SSH before a desktop login, run
+   the command below in a tmux session on the mini, substituting the same
+   address in both places. The server prints a pairing link and stays running
+   while the tmux session is alive.
+
+   ```sh
+   ORCA_SERVE_RUNTIME=orcad orca serve --bind <tailscale-ip> --pairing-address <tailscale-ip>
+   ```
+
+   If you use a custom tailnet access policy, allow the MacBook to reach the
+   mini on TCP ports 22 and 5900 and the Orca port shown by the runtime.
+
+### Enable key-only SSH after testing
+
+Keep password login during setup. On the MacBook, create an Ed25519 SSH key
+with `ssh-keygen -t ed25519` if needed. Install the public key with
+`ssh-copy-id -i ~/.ssh/id_ed25519.pub mini`, adjusting the filename to match
+your key. Keep the existing session open and verify key login in another
+terminal.
+
+```sh
+ssh -o PreferredAuthentications=publickey mini
+```
+
+On the mini, set `dotfiles.headless.sshKeyOnly = true;` inside the `config`
+block in `hosts/yepengfan/headless-mini.nix` and rebuild. The mini will then
+require a public key on new SSH connections. Run `sudo /usr/sbin/sshd -t` on
+the mini and repeat the key login test from the MacBook before closing the
+original session. To restore password login, remove the setting and rebuild
+from the existing session or Screen Sharing.
+
+## Shared configuration
 
 The shared `configuration.nix` and `home.nix` match upstream. Personal modules
 use Nix's normal module merging and explicit overrides. The host owns the full
@@ -88,7 +171,7 @@ Upstream's Pi resources remain in the repository but are disabled for this host;
 the upstream permission-shortcut aliases `cc` and `co` are removed at shell
 startup. New upstream aliases can still merge normally.
 
-macOS input defaults in `hosts/tedfan/darwin.nix` enable Australian English and
+macOS input defaults in `hosts/yepengfan/darwin.nix` enable Australian English and
 built-in Chinese Xiaohe Shuangpin across all macOS outputs, keep the Input
 Source menu visible in the menu bar, and hide the input source name text next to
 its icon (`com.apple.menuextra.textinput` `ModeNameVisible = false`). Activation
@@ -153,14 +236,18 @@ Validate the proposed configuration:
 
 ```sh
 nix --extra-experimental-features 'nix-command flakes' flake check --no-build
-nix --extra-experimental-features 'nix-command flakes' build ".#darwinConfigurations.mac-$(id -un).system"
+nix --extra-experimental-features 'nix-command flakes' build --no-link \
+  .#darwinConfigurations.mac-yepengfan.system \
+  .#darwinConfigurations.mac-yepengfan-mini.system
 ```
 
 Preview the resulting Homebrew cleanup before applying a changed inventory:
 
 ```sh
-nix --extra-experimental-features 'nix-command flakes' eval --raw ".#darwinConfigurations.mac-$(id -un).config.homebrew.brewfile" | HOMEBREW_NO_AUTO_UPDATE=1 brew bundle cleanup --no-mas --file=-
+nix --extra-experimental-features 'nix-command flakes' eval --raw .#darwinConfigurations.mac-yepengfan-mini.config.homebrew.brewfile | HOMEBREW_NO_AUTO_UPDATE=1 brew bundle cleanup --no-mas --file=-
 ```
+
+Use `mac-yepengfan` in that command when previewing the MacBook cleanup.
 
 Run affected application checks, then commit conflict resolutions if needed,
 push the sync branch and open a PR against your own `main`:

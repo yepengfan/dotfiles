@@ -1,6 +1,6 @@
 # dotfiles
 
-This fork selects the `hosts/tedfan/` configuration. See
+This fork selects the `hosts/yepengfan/` configuration. See
 [personal configuration and upstream sync](docs/fork-maintenance.md) for this
 Mac's settings, configuration ownership and review workflow.
 
@@ -53,13 +53,14 @@ git clone https://github.com/yepengfan/dotfiles.git ~/.dotfiles && ~/.dotfiles/b
 If macOS prompts to install Command Line Tools, finish installation and rerun
 the command. If the repository is already cloned, resume with
 `cd ~/.dotfiles && ./bootstrap.sh`. Bootstrap installs Determinate Nix, selects
-the host configuration for the current account, activates it, and sets up
+the host configuration for the current account and Mac model, activates it, and sets up
 the Automic Vault CLI. Complete any macOS authorization dialogs. If the App
 Store opens, sign in and quit it to continue. If Vault opens for CLI setup,
 finish the installation in its window. Bootstrap resumes automatically.
 
 Review the Homebrew cleanup warning below before applying this to an existing
-machine. After setup, use `./rebuild.sh` for later changes.
+machine. After setup, use `./rebuild.sh` for later changes. For Tailscale,
+SSH, Screen Sharing, and Orca setup, see [Remote Mac mini setup](docs/fork-maintenance.md#remote-mac-mini-setup).
 
 ### Validate without applying
 
@@ -67,8 +68,10 @@ Once Nix is installed (`bootstrap.sh` step 1 handles that), you can check that t
 
 ```sh
 nix flake check --no-build
-nix build ".#darwinConfigurations.mac-$(id -un).system" --dry-run
+nix build .#darwinConfigurations.mac-yepengfan.system --dry-run
 ```
+
+Use `mac-yepengfan-mini` in the build command for the headless Mac mini.
 
 ## Daily use
 
@@ -83,7 +86,7 @@ No separate build-and-copy step.
 
 On this host, Homebrew installs user software, fonts, zsh and its plugins.
 Nix and Home Manager manage macOS settings and configuration files, without
-installing duplicate user tools. Declare software in `hosts/tedfan/darwin.nix`;
+installing duplicate user tools. Declare software in `hosts/yepengfan/darwin.nix`;
 use `brew upgrade` to update it deliberately. Rebuilding does not upgrade
 existing Homebrew packages. Node versions remain managed by nvm.
 
@@ -110,7 +113,7 @@ until you reconnect the share at the same path.
 
 For another Mac, import the [Home Manager module](modules/finder-iphone-backup.nix)
 and set `services.finderIPhoneBackup` in that Mac's configuration. The
-[host settings](hosts/tedfan/iphone-backup.nix) show how to set the SMB source,
+[host settings](hosts/yepengfan/iphone-backup.nix) show how to set the SMB source,
 mount point and destination directory for a specific account. Use
 `/sbin/mount -t smbfs` to find the source and mount point.
 
@@ -119,42 +122,44 @@ mount point and destination directory for a specific account. Use
 This repo is mine.
 If you clone it, review these before you run `bootstrap.sh`:
 
-- **macOS account**. Bootstrap and rebuild select `mac-tedfan` or `mac-yepengfan`
-  from the current login. For another account, add a `mac-<username>` output
-  in `flake.nix` using `mkMac`. The `mac` output is an alias for `mac-tedfan`.
+- **macOS account and model**. Bootstrap and rebuild select
+  `mac-yepengfan-mini` on the Mac mini and `mac-yepengfan` on the MacBook
+  when run as `yepengfan`. Pass an output name as the first argument to
+  override detection. For another account, add a `mac-<username>` output in
+  `flake.nix` using `mkMac`. The `mac` output is an alias for `mac-yepengfan`.
 - **CPU architecture**, `hostPlatform` in `configuration.nix` (see Prerequisites above).
 
 **Git identity:** the shared Home Manager module leaves this unset. This fork's
-host declares the author name/email in `hosts/tedfan/identity.nix`.
+host declares the author name/email in `hosts/yepengfan/identity.nix`.
 
 **Homebrew cleanup warning:** the shared `configuration.nix` enables
 `homebrew.onActivation.cleanup = "zap"`. The host declares its Homebrew inventory
-in [`hosts/tedfan/darwin.nix`](hosts/tedfan/darwin.nix) using `brews`, `casks`, and
+in [`hosts/yepengfan/darwin.nix`](hosts/yepengfan/darwin.nix) using `brews`, `casks`, and
 `masApps`.
 The `brews` and `casks` lists use `lib.mkForce` and replace the shared lists in
 `configuration.nix`.
 System activation excludes Mac App Store apps from cleanup.
 
 Before running `bootstrap.sh` or `rebuild.sh`, add every formula and cask you
-want to keep to **`hosts/tedfan/darwin.nix`**. Adding it only to the shared
+want to keep to **`hosts/yepengfan/darwin.nix`**. Adding it only to the shared
 `configuration.nix` will not retain it: the next switch can uninstall anything
 absent from the host inventory. Review the cleanup preview described in the
 [fork maintenance guide](docs/fork-maintenance.md) before applying inventory changes.
 
 **About `herdr`:** it is declared in the host's `brews` list in
-`hosts/tedfan/darwin.nix`. If you do not use it, remove it from that host list.
+`hosts/yepengfan/darwin.nix`. If you do not use it, remove it from that host list.
 
 **Heads-up:**
 
-- This fork installs the host's `hosts/tedfan/files/AGENTS.md` for Claude, Codex, opencode and Cursor. Review that policy when using this fork.
+- This fork installs the host's `hosts/yepengfan/files/AGENTS.md` for Claude, Codex, opencode and Cursor. Review that policy when using this fork.
 - The base `cc` and `co` shell aliases are disabled by this host. In the upstream base they are shortcuts for: `claude --dangerously-skip-permissions` and `codex --full-auto`.
 
 ## Repo tour
 
 - `flake.nix` - the entry point.
-  Wires up nixpkgs, nix-darwin, home-manager, and nix-homebrew, and declares the `mac` machine.
+  Wires up nixpkgs, nix-darwin, Home Manager, and nix-homebrew for both Macs.
 - `configuration.nix` - shared system defaults from upstream.
-- `hosts/tedfan/darwin.nix` - this Mac's Homebrew inventory and system overrides.
+- `hosts/yepengfan/darwin.nix` - this Mac's Homebrew inventory and system overrides.
 - `home.nix` - user-level config: shell, packages, prompt, and the symlinks described below.
 - `rebuild.sh` - re-applies the config after the first switch.
   Run this every time you make a change.

@@ -4,8 +4,13 @@
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-# Select the account before sudo changes the effective user.
-CONFIG="mac-$(id -un)"
+if [[ $# -gt 1 || ${1:-} == -* ]]; then
+  echo "Usage: $0 [darwin-target]" >&2
+  exit 1
+fi
+# shellcheck source=scripts/darwin-target.sh
+. "$DIR/scripts/darwin-target.sh"
+CONFIG="$(darwin_target "${1:-}")"
 
 echo "==> Step 1: Determinate Nix"
 if ! command -v nix >/dev/null 2>&1 && [[ -x /nix/var/nix/profiles/default/bin/nix ]]; then
@@ -43,7 +48,7 @@ fi
 echo "==> Step 2: symlink this repo to ~/.dotfiles"
 # home.nix resolves its mkOutOfStoreSymlink paths through ~/.dotfiles, so this
 # has to exist before the first switch or the build will fail to find them.
-if [[ "$DIR" != "$HOME/.dotfiles" ]]; then
+if [[ "$(cd "$HOME/.dotfiles" 2>/dev/null && pwd -P)" != "$DIR" ]]; then
   if [[ -e "$HOME/.dotfiles" && ! -L "$HOME/.dotfiles" ]]; then
     echo "    ~/.dotfiles is an existing directory; back it up before bootstrapping another checkout." >&2
     exit 1

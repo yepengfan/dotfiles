@@ -1,6 +1,6 @@
 # Personal work environment, sourced from the Nix-managed ~/.zshrc.
 # Plain zsh (no Nix escaping). Ported from the Stow ~/.zshrc.
-# NOTE: no Zellij auto-start here — WezTerm handles tabs.
+# NOTE: no Zellij auto-start here - WezTerm handles tabs.
 
 # Determinate Nix did not patch /etc/zshrc; load it for every new shell.
 if [[ -r /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh ]]; then

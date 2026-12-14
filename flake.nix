@@ -16,11 +16,11 @@
 
   outputs = inputs@{ self, nix-darwin, nix-homebrew, home-manager, nixpkgs }:
     let
-      mkMac = user: nix-darwin.lib.darwinSystem {
+      mkMac = user: machineModules: nix-darwin.lib.darwinSystem {
         specialArgs = { inherit user; };
         modules = [
           ./configuration.nix
-          ./hosts/tedfan/darwin.nix
+          ./hosts/yepengfan/darwin.nix
           nix-homebrew.darwinModules.nix-homebrew
           home-manager.darwinModules.home-manager
           {
@@ -29,17 +29,17 @@
             home-manager.extraSpecialArgs = { inherit user; };
             home-manager.users.${user}.imports = [
               ./home.nix
-              ./hosts/tedfan/home.nix
+              ./hosts/yepengfan/home.nix
             ];
           }
-        ];
+        ] ++ machineModules;
       };
     in
     {
       darwinConfigurations = rec {
-        mac = mac-tedfan;
-        mac-tedfan = mkMac "tedfan";
-        mac-yepengfan = mkMac "yepengfan";
+        mac = mac-yepengfan;
+        mac-yepengfan = mkMac "yepengfan" [ ./hosts/yepengfan/macbook.nix ];
+        mac-yepengfan-mini = mkMac "yepengfan" [ ./hosts/yepengfan/headless-mini.nix ];
       };
     };
 }
