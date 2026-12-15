@@ -1,4 +1,4 @@
-{ config, lib, ... }:
+{ config, lib, user, ... }:
 
 {
   options.dotfiles.headless.sshKeyOnly =
@@ -6,6 +6,13 @@
 
   config = {
     services.tailscale.enable = true;
+
+    # Displays stores this toggle in the user's ByHost preferences.
+    home-manager.users.${user} = { lib, ... }: {
+      home.activation.disableUniversalControl = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        run /usr/bin/defaults -currentHost write com.apple.universalcontrol Disable -bool true
+      '';
+    };
 
     power = {
       restartAfterPowerFailure = true;
