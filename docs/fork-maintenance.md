@@ -24,6 +24,53 @@ the MacBook Pro. Other accounts default to `mac-<username>`. Both scripts
 accept a target as their first argument, for example
 `./bootstrap.sh mac-yepengfan-mini` or `./rebuild.sh mac-yepengfan-mini`.
 
+## Shared PR publisher
+
+Review [the publisher source](../hosts/yepengfan/files/bin/publish-pr) in the
+dotfiles PR and run `/usr/bin/python3 tests/publish-pr.test.py` from that
+checkout. The test uses simulated GitHub and a disposable key. After the
+owner merges, fast-forward the canonical checkout and install the exact
+reviewed file. This is the same file and destination used by Home Manager.
+
+```sh
+cd ~/.dotfiles
+git switch main
+git pull --ff-only origin main
+/usr/bin/install -m 0755 hosts/yepengfan/files/bin/publish-pr "$HOME/.local/bin/publish-pr"
+/usr/bin/cmp hosts/yepengfan/files/bin/publish-pr "$HOME/.local/bin/publish-pr"
+/usr/local/bin/av bless "$HOME/.local/bin/publish-pr"
+```
+
+Review the new snapshot in Automic Vault and approve it once per installed
+revision. Check the canonical path, the existing dedicated GitHub App secret,
+the `/bin/dash` interpreter, and the empty capability declaration. Use verified
+snapshot execution. If a launcher needs an endorsement, review
+`/usr/local/bin/av bless --endorse-launcher "$HOME/.local/bin/publish-pr"` from
+that exact launcher and verify its identity in Vault. The snapshot approval is
+tied to the installed bytes and path.
+
+From the target repository's worktree, run
+`~/.local/bin/publish-pr --check` to verify the configured repository-scoped
+App installation before using the new operations. Stop if Vault or App
+verification fails. Use the PR number and the original inline comment ID from
+its `#discussion_r<ID>` link.
+
+```sh
+~/.local/bin/publish-pr edit PR_NUMBER --body "$(cat /absolute/path/to/pr-description.md)"
+reply_body="$(cat /absolute/path/to/fix-and-verification.md)"
+~/.local/bin/publish-pr reply PR_NUMBER ROOT_COMMENT_ID --body "$reply_body" &&
+  ~/.local/bin/publish-pr resolve PR_NUMBER ROOT_COMMENT_ID --body "$reply_body"
+```
+
+`edit` replaces the description of a PR authored by the App. An empty body
+clears the description. `reply` reuses an identical App reply in the selected
+thread. `resolve` verifies that reply before closing the thread and succeeds
+on retry when the same thread is already resolved. The two commands print the
+reply link. If a reply request has an uncertain outcome, retry with the same
+text. When GitHub still shows no matching reply, the command reports the local
+receipt and stops. Clear that specific receipt only after checking the thread
+on GitHub and confirming that the request did not post a reply.
+
 ## Remote Mac mini setup
 
 Keep FileVault enabled for credential-bound protection of data at rest. After

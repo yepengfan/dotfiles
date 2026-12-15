@@ -11,7 +11,9 @@ printf '%s' "$publisher_key" | /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/pytho
 import argparse
 import base64
 import datetime
+import hashlib
 import http.client
+import itertools
 import json
 import os
 import pathlib
@@ -25,11 +27,18 @@ import urllib.parse
 
 OWNER = "yepengfan"
 BOT = OWNER + "[bot]"
+BOT_USER_ID = 355973379
 
 
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+class GitHubHTTPError(ValueError):
+    def __init__(self, method, route, status):
+        super().__init__(f"GitHub {method} {route}: HTTP {status}")
+        self.status = status
 
 
 def api(method, route, credential, data=None):
@@ -40,7 +49,8 @@ def api(method, route, credential, data=None):
         connection.request(method, route, None if data is None else json.dumps(data), headers)
         response = connection.getresponse()
         raw = response.read()
-        require(200 <= response.status < 300, f"GitHub {method} {route}: HTTP {response.status}")
+        if not 200 <= response.status < 300:
+            raise GitHubHTTPError(method, route, response.status)
         return json.loads(raw) if raw else None
     finally:
         connection.close()
@@ -53,6 +63,108 @@ def encode(data):
 def git(args, env, cwd=None):
     return subprocess.run(["/usr/bin/git", *args], cwd=cwd, env=env, check=True,
                           stdout=subprocess.PIPE, text=True, timeout=180).stdout.strip()
+
+
+def graphql(token, query, **variables):
+    response = api("POST", "/graphql", token, {"query": query, "variables": variables})
+    require(not response.get("errors"), "GitHub GraphQL returned errors")
+    return response["data"]
+
+
+def is_bot(user):
+    return (user or {}).get("login") == BOT and user.get("id") == BOT_USER_ID
+
+
+def verify_pr(pr, number, repository):
+    require(pr["number"] == number and pr["base"]["repo"]["id"] == repository["id"],
+            "PR repository or number mismatch")
+
+
+def review_thread(token, repository, number, comment_id):
+    owner, repo = repository["full_name"].split("/")
+    cursor = None
+    while True:
+        result = graphql(token, """query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
+          repository(owner: $owner, name: $repo) {
+            nameWithOwner
+            pullRequest(number: $number) {
+              number
+              reviewThreads(first: 50, after: $cursor) {
+                pageInfo { hasNextPage endCursor }
+                nodes { id isResolved comments(first: 1) { nodes { fullDatabaseId } } }
+              }
+            }
+          }
+        }""", owner=owner, repo=repo, number=number, cursor=cursor)["repository"]
+        require(result and result["nameWithOwner"] == repository["full_name"]
+                and result["pullRequest"] and result["pullRequest"]["number"] == number,
+                "Review thread repository or PR mismatch")
+        threads = result["pullRequest"]["reviewThreads"]
+        for thread in threads["nodes"]:
+            if any(str(comment["fullDatabaseId"]) == str(comment_id)
+                   for comment in thread["comments"]["nodes"]):
+                return thread
+        page = threads["pageInfo"]
+        require(page["hasNextPage"], "No thread starts with that review comment on this PR")
+        require(page["endCursor"] and page["endCursor"] != cursor, "Review thread pagination did not advance")
+        cursor = page["endCursor"]
+
+
+def update_review_thread(args, token, route, repository, config_root):
+    pr_route = f"{route}/pulls/{args.number}"
+    pr_url = "https://api.github.com" + pr_route
+    root = api("GET", f"{route}/pulls/comments/{args.comment_id}", token)
+    require(root["id"] == args.comment_id and root["pull_request_url"] == pr_url
+            and root.get("in_reply_to_id") is None, "Expected the first review comment on the specified PR")
+    body = args.operation_body.replace("\r\n", "\n")
+
+    def matching_reply(comment):
+        return (comment.get("in_reply_to_id") == args.comment_id
+                and comment["pull_request_url"] == pr_url and is_bot(comment["user"])
+                and comment["body"].replace("\r\n", "\n") == body)
+
+    reply = None
+    for page in itertools.count(1):
+        comments = api("GET", f"{pr_route}/comments?per_page=100&page={page}", token)
+        reply = next((comment for comment in comments if matching_reply(comment)), None)
+        if reply or len(comments) < 100:
+            break
+
+    if args.operation == "reply":
+        if reply is None:
+            # Claim the attempt before POST. GitHub has no idempotency key for replies.
+            # Keep the receipt so a lost response or delayed read cannot trigger another POST.
+            digest = hashlib.sha256(json.dumps([repository["id"], args.number, args.comment_id, body])
+                                    .encode()).hexdigest()
+            receipts = config_root / "publish-pr-reply-attempts"
+            receipts.mkdir(mode=0o700, exist_ok=True)
+            receipt = receipts / digest
+            try:
+                with receipt.open("x"):
+                    pass
+            except FileExistsError:
+                raise ValueError(f"Previous reply attempt is not visible. Inspect the thread before clearing {receipt}")
+            try:
+                reply = api("POST", f"{pr_route}/comments/{args.comment_id}/replies", token, {"body": body})
+            except GitHubHTTPError as error:
+                if error.status in {400, 401, 403, 404, 422, 429}:
+                    receipt.unlink()
+                raise
+            require(matching_reply(reply), "Posted reply author, body or destination mismatch")
+    else:
+        require(reply, "Post the matching bot reply before resolving the thread")
+        thread = review_thread(token, repository, args.number, args.comment_id)
+        if not thread["isResolved"]:
+            result = graphql(token, """mutation($id: ID!) {
+              resolveReviewThread(input: {threadId: $id}) {
+                thread { id isResolved pullRequest { number repository { nameWithOwner } } }
+              }
+            }""", id=thread["id"])["resolveReviewThread"]["thread"]
+            require(result and result["id"] == thread["id"] and result["isResolved"]
+                    and result["pullRequest"]["number"] == args.number
+                    and result["pullRequest"]["repository"]["nameWithOwner"] == repository["full_name"],
+                    "Review thread resolution could not be verified")
+    return reply["html_url"]
 
 
 def publish(args, key, tmp):
@@ -86,7 +198,7 @@ def publish(args, key, tmp):
             and installation["account"]["login"] == OWNER and installation["suspended_at"] is None,
             "Installation mismatch")
     permissions = {"pull_requests": "write", "metadata": "read"}
-    if args.operation != "comment":
+    if args.operation is None:
         permissions["contents"] = "write"
     session = api("POST", f"/app/installations/{installation['id']}/access_tokens", jwt,
                   {"repository_ids": [config["repositoryId"]], "permissions": permissions})
@@ -102,14 +214,26 @@ def publish(args, key, tmp):
         if args.check:
             print(f"Verified {BOT} for {OWNER}/{repo}")
             return
-        if args.operation == "comment":
-            pr = api("GET", f"{route}/pulls/{args.number}", token)
-            require(pr["number"] == args.number and pr["base"]["repo"]["id"] == repository["id"],
-                    "PR repository or number mismatch")
-            comment = api("POST", f"{route}/issues/{args.number}/comments", token, {"body": args.comment_body})
-            require(comment["user"]["login"] == BOT and comment["issue_url"] == pr["issue_url"],
-                    "Posted comment author or destination mismatch")
-            print(comment["html_url"])
+        if args.operation:
+            pr_route = f"{route}/pulls/{args.number}"
+            pr = api("GET", pr_route, token)
+            verify_pr(pr, args.number, repository)
+            if args.operation == "comment":
+                comment = api("POST", f"{route}/issues/{args.number}/comments", token, {"body": args.operation_body})
+                require(comment["user"]["login"] == BOT and comment["issue_url"] == pr["issue_url"],
+                        "Posted comment author or destination mismatch")
+                print(comment["html_url"])
+            elif args.operation == "edit":
+                require(is_bot(pr["user"]), "PR description can only be edited on a bot-authored PR")
+                body = args.operation_body.replace("\r\n", "\n")
+                if (pr["body"] or "") != body:
+                    updated = api("PATCH", pr_route, token, {"body": body})
+                    verify_pr(updated, args.number, repository)
+                    require(is_bot(updated["user"]) and (updated["body"] or "") == body,
+                            "Updated PR author or description mismatch")
+                print(pr["html_url"])
+            else:
+                print(update_review_thread(args, token, route, repository, config_root))
             return
         branch = git(["symbolic-ref", "--short", "HEAD"], env)
         head = git(["rev-parse", "--verify", "HEAD^{commit}"], env)
@@ -160,19 +284,30 @@ def publish(args, key, tmp):
         api("DELETE", "/installation/token", token)
 
 
-parser = argparse.ArgumentParser(description="Publish the current feature branch as the GitHub App.")
+parser = argparse.ArgumentParser(prog="publish-pr", description="Publish or update a PR as the GitHub App.")
 parser.add_argument("--check", action="store_true", help="Verify App identity and scope without publishing")
 parser.add_argument("--title")
 parser.add_argument("--body", default="")
-comment_parser = parser.add_subparsers(dest="operation").add_parser("comment", help="Post a PR conversation comment")
-comment_parser.add_argument("number", type=int)
-comment_parser.add_argument("--body", dest="comment_body", required=True)
+operations = parser.add_subparsers(dest="operation")
+for operation, help_text in (
+    ("comment", "Post a PR conversation comment"),
+    ("edit", "Replace the description of a bot-authored PR"),
+    ("reply", "Reply to an inline review thread with fix and verification text"),
+    ("resolve", "Resolve an inline review thread after verifying the matching bot reply"),
+):
+    command = operations.add_parser(operation, help=help_text)
+    command.add_argument("number", type=int, help="PR number in the worktree's origin repository")
+    if operation in ("reply", "resolve"):
+        command.add_argument("comment_id", type=int, help="ID of the original inline comment (discussion_r<ID>)")
+    command.add_argument("--body", dest="operation_body", required=True)
 args = parser.parse_args()
-if args.operation == "comment":
-    if args.number < 1 or not args.comment_body.strip():
-        parser.error("comment requires a positive PR number and a nonempty body")
+if args.operation:
+    if args.number < 1 or getattr(args, "comment_id", 1) < 1:
+        parser.error("PR and review comment IDs must be positive")
+    if args.operation != "edit" and not args.operation_body.strip():
+        parser.error(f"{args.operation} requires a nonempty body")
     if args.check or args.title is not None or args.body:
-        parser.error("publish options cannot be combined with comment")
+        parser.error(f"publish options cannot be combined with {args.operation}")
 elif not args.check and not (args.title or "").strip():
     parser.error("--title is required to publish")
 try:
