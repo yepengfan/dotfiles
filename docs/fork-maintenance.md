@@ -71,6 +71,39 @@ text. When GitHub still shows no matching reply, the command reports the local
 receipt and stops. Clear that specific receipt only after checking the thread
 on GitHub and confirming that the request did not post a reply.
 
+### Publishing workflow changes
+
+After installing and approving the reviewed publisher as shown above, commit
+the workflow changes on the target repository's feature branch and run:
+
+```sh
+~/.local/bin/publish-pr --workflows --title "Update validation workflow" --body "Summary and verification"
+```
+
+The publisher checks outgoing commits for additions, updates, moves and
+deletions under `.github/workflows/`. It compares against the live feature
+branch tip, or the live default branch tip when publishing a new branch.
+Local staged and unstaged changes do not affect this check. Changes reverted
+in a later outgoing commit still require the flag. If the push already
+succeeded, retry PR publication without `--workflows` once the remote branch
+contains those commits. A missing comparison commit requires fetching the
+target branches, and an existing feature branch must fast-forward.
+
+The GitHub App installation must already grant **Workflows: Read and write**
+for the target repository. GitHub requires this permission alongside Contents
+for workflow changes over HTTPS Git. If the App's requested permissions need
+to change, the installation owner must approve the new grant separately from
+the Vault snapshot. The publisher cannot grant GitHub permissions. See
+[Git access and permission changes for GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app).
+
+Use the flag only after reviewing the outgoing commit history. The publisher
+mints a token scoped to the verified repository with Contents and Workflows
+write plus Metadata read. It uses that token for the push, then revokes it
+before PR operations. Normal publishing and PR metadata commands keep their
+existing scopes. `--check` verifies repository scope and App identity with
+the ordinary token scope. GitHub documents the repository and permission
+limits for [installation access tokens](https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app).
+
 ## Remote Mac mini setup
 
 Keep FileVault enabled for credential-bound protection of data at rest. After
