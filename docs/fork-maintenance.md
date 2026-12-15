@@ -15,7 +15,7 @@ personal settings. Both remain in the same repository and lockfile.
 | WezTerm font fallback, native title bar, and opaque windows | `hosts/yepengfan/files/.config/wezterm/wezterm.lua` |
 | Shared system and Home Manager defaults | `configuration.nix`, `home.nix`, `home/` |
 | macOS account outputs and module composition | `flake.nix` |
-| Mac mini power, Tailscale daemon, optional key-only SSH | `hosts/yepengfan/headless-mini.nix` |
+| Mac mini power, Tailscale daemon, Universal Control off, optional key-only SSH | `hosts/yepengfan/headless-mini.nix` |
 | MacBook Tailscale menu bar app | `hosts/yepengfan/macbook.nix` |
 
 For the `yepengfan` account, bootstrap and rebuild select
