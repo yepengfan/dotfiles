@@ -10,6 +10,7 @@ unset GITHUB_APP_YEPENG_AI_DEVELOPER_PRIVATE_KEY
 printf '%s' "$publisher_key" | /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/python3 -I - "$@" 3<&0 <<'PY'
 import argparse
 import base64
+import contextlib
 import datetime
 import hashlib
 import http.client
@@ -167,6 +168,50 @@ def update_review_thread(args, token, route, repository, config_root):
     return reply["html_url"]
 
 
+@contextlib.contextmanager
+def repository_session(jwt, installation, config, permissions, repo):
+    session = api("POST", f"/app/installations/{installation['id']}/access_tokens", jwt,
+                  {"repository_ids": [config["repositoryId"]], "permissions": permissions})
+    token = session["token"]
+    try:
+        now = time.time()
+        expiry = datetime.datetime.fromisoformat(session["expires_at"].replace("Z", "+00:00")).timestamp()
+        require(now+300 < expiry <= now+3900 and session["permissions"] == permissions,
+                "Unexpected installation token permissions or expiry")
+        scope = api("GET", "/installation/repositories", token)
+        repository, = scope["repositories"]
+        require(scope["total_count"] == 1 and repository["id"] == config["repositoryId"]
+                and repository["full_name"] == f"{OWNER}/{repo}", "Repository scope mismatch")
+        yield token, repository
+    finally:
+        api("DELETE", "/installation/token", token)
+
+
+def remote_branch(route, branch, token, *, allow_missing=False):
+    path = urllib.parse.quote("heads/" + branch)
+    try:
+        ref = api("GET", f"{route}/git/ref/{path}", token)
+    except GitHubHTTPError as error:
+        if allow_missing and error.status == 404:
+            return None
+        raise
+    commit = ref["object"]
+    require(ref["ref"] == "refs/heads/" + branch and commit["type"] == "commit"
+            and re.fullmatch(r"[0-9a-f]{40}", commit["sha"]), "Unexpected GitHub branch ref")
+    return commit["sha"]
+
+
+def push_branch(token, repo, head, ref, previous, env, bare):
+    auth = base64.b64encode(("x-access-token:" + token).encode()).decode()
+    push_env = dict(env, GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0="http.https://github.com/.extraHeader",
+                    GIT_CONFIG_VALUE_0="Authorization: Basic " + auth,
+                    GIT_CONFIG_KEY_1="http.followRedirects", GIT_CONFIG_VALUE_1="false")
+    # The ancestry check and lease together preserve fast-forward-only updates
+    # even if another push changes the destination after the workflow scan.
+    git(["push", "--no-verify", f"--force-with-lease={ref}:{previous or ''}", "--",
+         f"https://github.com/{OWNER}/{repo}.git", f"{head}:{ref}"], push_env, bare)
+
+
 def publish(args, key, tmp):
     env = {"PATH": "/usr/bin:/bin", "HOME": tmp, "GIT_CONFIG_NOSYSTEM": "1",
            "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0"}
@@ -200,17 +245,7 @@ def publish(args, key, tmp):
     permissions = {"pull_requests": "write", "metadata": "read"}
     if args.operation is None:
         permissions["contents"] = "write"
-    session = api("POST", f"/app/installations/{installation['id']}/access_tokens", jwt,
-                  {"repository_ids": [config["repositoryId"]], "permissions": permissions})
-    token = session["token"]
-    try:
-        expiry = datetime.datetime.fromisoformat(session["expires_at"].replace("Z", "+00:00")).timestamp()
-        require(now+300 < expiry <= now+3900 and session["permissions"] == permissions,
-                "Unexpected installation token permissions or expiry")
-        scope = api("GET", "/installation/repositories", token)
-        repository, = scope["repositories"]
-        require(scope["total_count"] == 1 and repository["id"] == config["repositoryId"]
-                and repository["full_name"] == f"{OWNER}/{repo}", "Repository scope mismatch")
+    with repository_session(jwt, installation, config, permissions, repo) as (token, repository):
         if args.check:
             print(f"Verified {BOT} for {OWNER}/{repo}")
             return
@@ -243,6 +278,9 @@ def publish(args, key, tmp):
         require(re.fullmatch(r"[0-9a-f]{40}", head), "Invalid commit ID")
         base = repository["default_branch"]
         require(branch not in {base, "main", "master"}, "Check out a feature branch first")
+        ref = "refs/heads/" + branch
+        git(["check-ref-format", ref], env)
+        git(["check-ref-format", "refs/heads/" + base], env)
         query = urllib.parse.urlencode({"head": f"{OWNER}:{branch}", "base": base, "state": "open"})
         def existing():
             return api("GET", route + "/pulls?" + query, token)
@@ -251,15 +289,31 @@ def publish(args, key, tmp):
         # Run authenticated Git only in a clean bare repository. Worktree config,
         # hooks, remotes and credential helpers must never receive the token.
         bare = os.path.join(tmp, "push.git")
-        git(["init", "--bare", "--template=", bare], env)
+        git(["init", "--quiet", "--bare", "--template=", bare], env)
         pathlib.Path(bare, "objects/info/alternates").write_text(objects + "\n")
-        auth = base64.b64encode(("x-access-token:" + token).encode()).decode()
-        push_env = dict(env, GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0="http.https://github.com/.extraHeader",
-                        GIT_CONFIG_VALUE_0="Authorization: Basic " + auth,
-                        GIT_CONFIG_KEY_1="http.followRedirects", GIT_CONFIG_VALUE_1="false")
-        git(["push", "--no-verify", "--", f"https://github.com/{OWNER}/{repo}.git",
-             f"{head}:refs/heads/{branch}"], push_env, bare)
+        previous = remote_branch(route, branch, token, allow_missing=True)
+        boundary = previous or remote_branch(route, base, token)
+        try:
+            git(["merge-base", *(["--is-ancestor"] if previous else []), boundary, head], env, bare)
+            # Inspect outgoing commits, including changes later reverted and
+            # both sides of moves into or out of the directory.
+            workflows = bool(git(["log", "--full-history", "-m", "--format=%H", "-1",
+                                  f"{boundary}..{head}", "--", ".github/workflows/"], env, bare))
+        except subprocess.CalledProcessError as error:
+            raise ValueError("Cannot verify outgoing commits. Fetch the target branches and check for divergence.") from error
+        if workflows:
+            require(args.workflows, "Committed workflow changes require --workflows")
+            require(installation.get("permissions", {}).get("workflows") == "write",
+                    "GitHub App installation must grant Workflows write")
+            push_permissions = {"contents": "write", "metadata": "read", "workflows": "write"}
+            with repository_session(jwt, installation, config, push_permissions, repo) as (push_token, _):
+                push_branch(push_token, repo, head, ref, previous, env, bare)
+        else:
+            require(not args.workflows, "--workflows requires an outgoing committed .github/workflows/ change")
+            push_branch(token, repo, head, ref, previous, env, bare)
         prs = existing()
+        # GitHub can return the previous PR head SHA briefly after a push.
+        require(remote_branch(route, branch, token) == head, "Published branch commit does not match")
         if not prs:
             try:
                 prs = [api("POST", route + "/pulls", token, {"title": args.title, "body": args.body,
@@ -271,21 +325,18 @@ def publish(args, key, tmp):
         pr, = prs
         require(pr["user"]["login"] == BOT and pr["head"]["repo"]["id"] == repository["id"]
                 and pr["head"]["ref"] == branch, "PR author or source branch does not match")
-        # GitHub can return the previous PR head SHA briefly after a push.
-        ref = api("GET", route + "/git/ref/heads/" + branch, token)
-        require(ref["object"]["sha"] == head, "Published branch commit does not match")
         review = f"{route}/pulls/{pr['number']}/requested_reviewers"
         if not any(user["login"] == OWNER for user in pr["requested_reviewers"]):
             api("POST", review, token, {"reviewers": [OWNER]})
         require(any(user["login"] == OWNER for user in api("GET", review, token)["users"]),
                 "Reviewer assignment missing")
         print(pr["html_url"])
-    finally:
-        api("DELETE", "/installation/token", token)
 
 
-parser = argparse.ArgumentParser(prog="publish-pr", description="Publish or update a PR as the GitHub App.")
+parser = argparse.ArgumentParser(prog="publish-pr", description="Publish or update a PR as the GitHub App.",
+                                 allow_abbrev=False)
 parser.add_argument("--check", action="store_true", help="Verify App identity and scope without publishing")
+parser.add_argument("--workflows", action="store_true", help="Allow pushing committed workflow changes")
 parser.add_argument("--title")
 parser.add_argument("--body", default="")
 operations = parser.add_subparsers(dest="operation")
@@ -306,8 +357,10 @@ if args.operation:
         parser.error("PR and review comment IDs must be positive")
     if args.operation != "edit" and not args.operation_body.strip():
         parser.error(f"{args.operation} requires a nonempty body")
-    if args.check or args.title is not None or args.body:
+    if args.check or args.workflows or args.title is not None or args.body:
         parser.error(f"publish options cannot be combined with {args.operation}")
+elif args.check and args.workflows:
+    parser.error("--workflows cannot be combined with --check")
 elif not args.check and not (args.title or "").strip():
     parser.error("--title is required to publish")
 try:

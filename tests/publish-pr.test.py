@@ -20,6 +20,9 @@ ROOT = f"{ROUTE}/pulls/comments/{ROOT_ID}"
 REPLIES = f"{PR}/comments/{ROOT_ID}/replies"
 BODY = "Fixed in abc123. Verified with the CLI tests."
 BOT = {"login": "yepengfan[bot]", "id": 355973379}
+PUBLISH_SCOPE = {"contents": "write", "metadata": "read", "pull_requests": "write"}
+PUSH_WORKFLOW_SCOPE = {"contents": "write", "metadata": "read", "workflows": "write"}
+METADATA_SCOPE = {"metadata": "read", "pull_requests": "write"}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -27,7 +30,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"]))) if self.headers.get(
             "Content-Length") else None
         try:
-            status, result = self.server.scenario.github(self.command, self.path, data)
+            status, result = self.server.scenario.github(
+                self.command, self.path, data, self.headers.get("Authorization"))
         except Exception as error:
             self.server.errors.append(error)
             status, result = 500, None
@@ -55,8 +59,8 @@ class PublisherTest(unittest.TestCase):
         self.git("init", "-q", "-b", "feature", self.worktree, cwd=self.temp)
         self.git("init", "-q", "--bare", self.remote, cwd=self.temp)
         self.git("remote", "add", "origin", "https://github.com/" + REPO + ".git")
-        self.git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "test", "--allow-empty")
-        self.head = self.git("rev-parse", "HEAD")
+        self.head = self.commit("Base")
+        self.git("push", "-q", self.remote, "HEAD:refs/heads/main")
         config = self.temp / ".config/github-apps/yepeng-ai-developer/dotfiles"
         config.mkdir(parents=True)
         (config / "session.json").write_text(json.dumps({
@@ -78,6 +82,13 @@ class PublisherTest(unittest.TestCase):
                        "comments": {"nodes": [{"fullDatabaseId": str(ROOT_ID)}]}}
         self.calls = []
         self.permissions = {}
+        self.revocations = []
+        self.workflow_permission = "write"
+        self.reject_workflow_token = False
+        self.workflow_scope_id = 9
+        self.workflow_token_permissions = None
+        self.concurrent_branch = None
+        self.invalid_ref = False
         self.created = False
         self.lose_reply_response = False
         self.hide_reply = False
@@ -97,7 +108,9 @@ class PublisherTest(unittest.TestCase):
         # Use the normal shell, Python entry point, parser and HTTP client. Redirect
         # only external dependencies in a disposable copy, with no Vault invocation.
         boot = f"""
+import base64
 import http.client
+import pathlib
 import pwd
 import subprocess
 from types import SimpleNamespace
@@ -114,6 +127,14 @@ def test_run(args, **kwargs):
     if args[:2] == ["/usr/bin/git", "push"]:
         assert args[-2] == {"https://github.com/" + REPO + ".git"!r}, args
         assert kwargs["env"]["GIT_CONFIG_KEY_0"] == "http.https://github.com/.extraHeader"
+        credential = base64.b64decode(kwargs["env"]["GIT_CONFIG_VALUE_0"].split()[-1]).decode()
+        assert credential in ("x-access-token:fake", "x-access-token:workflow-fake")
+        assert kwargs["cwd"] != {str(self.worktree)!r}
+        assert "--no-verify" in args
+        with pathlib.Path({str(self.temp / "pushes")!r}).open("a") as log:
+            log.write(credential + "\\n")
+        if pathlib.Path({str(self.temp / "workflow-required")!r}).exists() and credential == "x-access-token:fake":
+            raise subprocess.CalledProcessError(1, args, stderr="GitHub refused workflow update")
         args = [*args[:-2], {str(self.remote)!r}, args[-1]]
     return real_run(args, **kwargs)
 
@@ -127,11 +148,30 @@ subprocess.run = test_run
         return subprocess.check_output(["/usr/bin/git", *args], cwd=cwd or self.worktree,
                                        text=True).strip()
 
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("-c", "user.name=Test", "-c", "user.email=test@example.com",
+                 "commit", "-qm", message, "--allow-empty")
+        return self.git("rev-parse", "HEAD")
+
+    def workflow(self, text="name: Test\n"):
+        path = self.worktree / ".github/workflows/validate.yml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def publish(self, *options, succeeds=True):
+        return self.cli("--title", "Feature", "--body", "Details", *options, succeeds=succeeds)
+
+    def scopes(self):
+        return [data["permissions"] for _, path, data in self.calls if path.endswith("/access_tokens")]
+
     def cli(self, *args, succeeds=True):
         start = len(self.calls)
         result = subprocess.run(
             ["/bin/dash", self.script, *map(str, args)], cwd=self.worktree,
-            env={"GITHUB_APP_YEPENG_AI_DEVELOPER_PRIVATE_KEY": self.key},
+            env={"GITHUB_APP_YEPENG_AI_DEVELOPER_PRIVATE_KEY": self.key,
+                 "PUBLISH_PR_WORKFLOWS": "1", "GH_TOKEN": "ambient", "GIT_DIR": "/invalid"},
             text=True, capture_output=True, timeout=10)
         self.assertFalse(self.server.errors, self.server.errors)
         self.assertEqual(result.returncode == 0, succeeds, result.stderr)
@@ -140,30 +180,50 @@ subprocess.run = test_run
             self.assertEqual(calls[-1], ("DELETE", "/installation/token", None))
         return result
 
-    def github(self, method, path, data):
+    def github(self, method, path, data, auth):
         self.calls.append((method, path, data))
         request = method, path
+        if auth == "Bearer workflow-fake":
+            self.assertIn(request, (("GET", "/installation/repositories"), ("DELETE", "/installation/token")))
         if request == ("GET", "/app"):
             return 200, {"id": 7, "slug": "yepengfan", "owner": {"login": "yepengfan"}}
         if request == ("GET", ROUTE + "/installation"):
-            return 200, {"id": 8, "app_id": 7, "account": {"login": "yepengfan"}, "suspended_at": None}
+            return 200, {"id": 8, "app_id": 7, "account": {"login": "yepengfan"}, "suspended_at": None,
+                         "permissions": {"workflows": self.workflow_permission}}
         if request == ("POST", "/app/installations/8/access_tokens"):
             self.assertEqual(data["repository_ids"], [9])
             self.permissions = data["permissions"]
+            workflow = "workflows" in self.permissions
             expires = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=1)
-            return 201, {"token": "fake", "expires_at": expires.isoformat(), "permissions": self.permissions}
+            if workflow and self.reject_workflow_token:
+                return 422, None
+            if workflow and self.concurrent_branch:
+                self.git("update-ref", "refs/heads/feature", self.concurrent_branch, cwd=self.remote)
+            return 201, {"token": "workflow-fake" if workflow else "fake", "expires_at": expires.isoformat(),
+                         "permissions": self.workflow_token_permissions if workflow and
+                         self.workflow_token_permissions is not None else self.permissions}
         if request == ("GET", "/installation/repositories"):
-            return 200, {"total_count": 1, "repositories": [self.repository]}
+            repo = {**self.repository, "id": self.workflow_scope_id} if auth == "Bearer workflow-fake" else self.repository
+            return 200, {"total_count": 1, "repositories": [repo]}
         if request == ("DELETE", "/installation/token"):
+            self.revocations.append(auth)
             return 204, None
         if method == "GET" and path.startswith(ROUTE + "/pulls?"):
             return 200, [self.pr] if self.created else []
         if request == ("POST", ROUTE + "/pulls"):
+            if "x-access-token:workflow-fake" in (self.temp / "pushes").read_text():
+                self.assertIn("Bearer workflow-fake", self.revocations)
             self.assertEqual(data, {"title": "Feature", "body": "Details", "head": "feature", "base": "main"})
             self.created = True
             return 201, self.pr
-        if request == ("GET", ROUTE + "/git/ref/heads/feature"):
-            return 200, {"object": {"sha": self.git("rev-parse", "refs/heads/feature", cwd=self.remote)}}
+        if method == "GET" and path.startswith(ROUTE + "/git/ref/heads/"):
+            ref = "refs/" + path.removeprefix(ROUTE + "/git/ref/")
+            try:
+                sha = self.git("rev-parse", "--verify", "--quiet", ref, cwd=self.remote)
+            except subprocess.CalledProcessError:
+                return 404, None
+            return 200, {"ref": ref + ("-wrong" if self.invalid_ref else ""),
+                         "object": {"type": "commit", "sha": sha}}
         if request == ("POST", PR + "/requested_reviewers"):
             self.assertEqual(data, {"reviewers": ["yepengfan"]})
             self.pr["requested_reviewers"] = [{"login": "yepengfan"}]
@@ -218,16 +278,128 @@ subprocess.run = test_run
             self.assertEqual(self.cli("--title", "Feature", "--body", "Details").stdout.strip(), PR_URL)
         self.assertEqual(self.git("rev-parse", "refs/heads/feature", cwd=self.remote), self.head)
         self.assertEqual(sum(call[:2] == ("POST", ROUTE + "/pulls") for call in self.calls), 1)
-        self.assertEqual(self.permissions, {"contents": "write", "metadata": "read", "pull_requests": "write"})
+        self.assertEqual(self.scopes(), [PUBLISH_SCOPE] * 3)
         self.assertIn("#issuecomment-", self.cli("comment", 6, "--body", "Conversation").stdout)
-        self.assertEqual(self.permissions, {"metadata": "read", "pull_requests": "write"})
+        self.assertEqual(self.permissions, METADATA_SCOPE)
+
+    def test_workflow_push_requires_opt_in_before_push(self):
+        self.workflow()
+        self.commit("Add workflow")
+        (self.temp / "workflow-required").touch()
+        result = self.publish(succeeds=False)
+        self.assertIn("--workflows", result.stderr)
+        self.assertFalse((self.temp / "pushes").exists())
+        self.assertEqual(self.scopes(), [PUBLISH_SCOPE])
+
+    def test_opt_in_pushes_with_a_separate_token_and_can_retry_without_it(self):
+        self.workflow()
+        head = self.commit("Add workflow")
+        (self.temp / "workflow-required").touch()
+        self.git("config", "url.https://evil.invalid/.insteadOf", "https://github.com/")
+        self.git("config", "remote.origin.pushurl", "https://evil.invalid/")
+        self.assertEqual(self.publish("--workflows").stdout.strip(), PR_URL)
+        self.assertEqual(self.scopes(), [PUBLISH_SCOPE, PUSH_WORKFLOW_SCOPE])
+        self.assertEqual(self.revocations, ["Bearer workflow-fake", "Bearer fake"])
+        self.assertEqual(self.git("rev-parse", "refs/heads/feature", cwd=self.remote), head)
+        (self.temp / "workflow-required").unlink()
+        self.assertIn("outgoing committed", self.publish("--workflows", succeeds=False).stderr)
+        self.assertEqual(self.publish().stdout.strip(), PR_URL)
+        self.assertEqual(self.scopes(), [PUBLISH_SCOPE, PUSH_WORKFLOW_SCOPE, PUBLISH_SCOPE, PUBLISH_SCOPE])
+
+    def test_workflow_updates_moves_and_deletions_on_existing_branch(self):
+        path = self.workflow()
+        self.commit("Add existing workflow")
+        self.git("push", "-q", self.remote, "HEAD:refs/heads/feature")
+        moved = self.worktree / "validate.yml"
+        for action, message in (
+            (lambda: self.workflow("name: Updated\n"), "Update workflow"),
+            (lambda: path.rename(moved), "Move workflow out"),
+            (lambda: moved.rename(path), "Move workflow in"),
+            (path.unlink, "Delete workflow"),
+        ):
+            with self.subTest(message=message):
+                action()
+                self.commit(message)
+                self.assertIn("require --workflows", self.publish(succeeds=False).stderr)
+                self.publish("--workflows")
+                self.assertEqual(self.scopes()[-1], PUSH_WORKFLOW_SCOPE)
+
+    def test_scan_uses_outgoing_history_even_when_the_tip_reverts_a_workflow_change(self):
+        path = self.workflow()
+        self.commit("Add workflow")
+        path.unlink()
+        self.commit("Revert workflow")
+        self.commit("Unrelated follow-up")
+        self.assertIn("require --workflows", self.publish(succeeds=False).stderr)
+        self.publish("--workflows")
+
+    def test_opt_in_rejects_dirty_or_unrelated_changes_and_metadata_commands(self):
+        self.workflow()
+        self.commit("Workflow already on default branch")
+        self.git("push", "-q", self.remote, "HEAD:refs/heads/main")
+        (self.worktree / "README.md").write_text("ordinary change")
+        self.commit("Ordinary publish")
+        self.workflow("name: Uncommitted update\n")
+        self.git("add", "-A")
+        for options in (("--check",), ("comment", 6, "--body", "Conversation"),
+                        ("edit", 6, "--body", BODY), ("reply", 6, ROOT_ID, "--body", BODY),
+                        ("resolve", 6, ROOT_ID, "--body", BODY)):
+            self.cli("--workflows", *options, succeeds=False)
+        self.cli("--workflows", succeeds=False)
+        self.publish("--workflow", succeeds=False)
+        self.assertEqual(self.calls, [])
+        self.assertIn("outgoing committed", self.publish("--workflows", succeeds=False).stderr)
+        self.assertEqual(self.publish().stdout.strip(), PR_URL)
+        self.assertEqual(self.scopes(), [PUBLISH_SCOPE, PUBLISH_SCOPE])
+
+    def test_workflow_installation_and_token_permissions_fail_closed(self):
+        self.workflow()
+        self.commit("Add workflow")
+        self.workflow_permission = None
+        self.assertIn("installation must grant Workflows write", self.publish("--workflows", succeeds=False).stderr)
+        self.assertEqual(self.scopes(), [PUBLISH_SCOPE])
+        self.workflow_permission = "write"
+        self.reject_workflow_token = True
+        self.assertIn("HTTP 422", self.publish("--workflows", succeeds=False).stderr)
+        self.reject_workflow_token = False
+        self.workflow_token_permissions = {**PUSH_WORKFLOW_SCOPE, "pull_requests": "write"}
+        self.assertIn("Unexpected installation token permissions", self.publish("--workflows", succeeds=False).stderr)
+        self.assertEqual(self.revocations[-2:], ["Bearer workflow-fake", "Bearer fake"])
+        self.workflow_token_permissions = None
+        self.workflow_scope_id = 10
+        self.assertIn("Repository scope mismatch", self.publish("--workflows", succeeds=False).stderr)
+        self.assertFalse((self.temp / "pushes").exists())
+        self.assertFalse(self.created)
+
+    def test_unverifiable_or_concurrently_created_destination_fails_closed(self):
+        self.workflow()
+        self.commit("Add workflow")
+        self.invalid_ref = True
+        self.assertIn("Unexpected GitHub branch ref", self.publish("--workflows", succeeds=False).stderr)
+        self.assertEqual(self.scopes(), [PUBLISH_SCOPE])
+        self.invalid_ref = False
+        self.concurrent_branch = self.head
+        self.assertIn("stale info", self.publish("--workflows", succeeds=False).stderr)
+        self.assertEqual(self.revocations[-2:], ["Bearer workflow-fake", "Bearer fake"])
+        self.assertEqual(self.git("rev-parse", "refs/heads/feature", cwd=self.remote), self.head)
+        self.assertFalse(self.created)
+
+    def test_workflow_push_rejects_diverged_branch_without_elevation(self):
+        self.commit("Published feature")
+        self.git("push", "-q", self.remote, "HEAD:refs/heads/feature")
+        self.git("reset", "--hard", self.head)
+        self.workflow()
+        self.commit("Divergent workflow commit")
+        self.assertIn("check for divergence", self.publish("--workflows", succeeds=False).stderr)
+        self.assertEqual(self.scopes(), [PUBLISH_SCOPE])
+        self.assertFalse((self.temp / "pushes").exists())
 
     def test_edit_description_only_and_retry(self):
         for _ in range(2):
             self.assertEqual(self.cli("edit", 6, "--body", "New description").stdout.strip(), PR_URL)
         patches = [data for method, _, data in self.calls if method == "PATCH"]
         self.assertEqual(patches, [{"body": "New description"}])
-        self.assertEqual(self.permissions, {"metadata": "read", "pull_requests": "write"})
+        self.assertEqual(self.permissions, METADATA_SCOPE)
         self.pr["user"] = {"login": "yepengfan", "id": 1}
         self.assertIn("bot-authored", self.cli("edit", 6, "--body", "Other", succeeds=False).stderr)
         self.assertEqual(self.pr["body"], "New description")
@@ -237,6 +409,7 @@ subprocess.run = test_run
             self.assertEqual(self.cli("reply", 6, ROOT_ID, "--body", BODY).stdout.strip(), self.reply["html_url"])
             self.assertEqual(self.cli("resolve", 6, ROOT_ID, "--body", BODY).stdout.strip(), self.reply["html_url"])
         self.assertEqual(self.comments, [self.root, self.reply])
+        self.assertEqual(self.scopes(), [METADATA_SCOPE] * 4)
         self.assertEqual(sum("resolveReviewThread(" in (data or {}).get("query", "")
                              for _, _, data in self.calls), 1)
 
