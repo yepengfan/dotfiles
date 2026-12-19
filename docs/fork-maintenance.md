@@ -15,7 +15,7 @@ personal settings. Both remain in the same repository and lockfile.
 | WezTerm font fallback, native title bar, and opaque windows | `hosts/yepengfan/files/.config/wezterm/wezterm.lua` |
 | Shared system and Home Manager defaults | `configuration.nix`, `home.nix`, `home/` |
 | macOS account outputs and module composition | `flake.nix` |
-| Mac mini power, Tailscale daemon, Universal Control off, optional key-only SSH | `hosts/yepengfan/headless-mini.nix` |
+| Mac mini power, screensaver and Universal Control off, Tailscale daemon, optional key-only SSH | `hosts/yepengfan/headless-mini.nix` |
 | MacBook Tailscale menu bar app | `hosts/yepengfan/macbook.nix` |
 
 For the `yepengfan` account, bootstrap and rebuild select
@@ -146,8 +146,12 @@ it. [Apple explains how FileVault protects the volume key](https://support.apple
    Connect with `ssh mini`. For the desktop, run
    `open "vnc://<tailscale-ip>"` on the MacBook and sign in with the mini's
    macOS account. After a reboot, unlock FileVault if enabled, then check SSH
-   and Screen Sharing from the MacBook. On the mini, check the power settings
-   with `pmset -g custom`.
+   and Screen Sharing from the MacBook. The mini's configuration disables
+   idle display sleep and the account's automatic screensaver so neither
+   starts the screen-lock timer. Manual locking and the configured lock delay
+   still apply. On the mini, confirm `pmset -g custom` shows `displaysleep 0`
+   and run `defaults -currentHost read com.apple.screensaver idleTime` as
+   `yepengfan` to confirm it prints `0`.
 4. With Orca running on the mini, run `orca pair --address <tailscale-ip>`
    there and paste its link into **Settings > Remote Orca Servers > Add
    Server** on the MacBook. To start Orca over SSH before a desktop login, run
@@ -319,6 +323,7 @@ nix --extra-experimental-features 'nix-command flakes' flake check --no-build
 nix --extra-experimental-features 'nix-command flakes' build --no-link \
   .#darwinConfigurations.mac-yepengfan.system \
   .#darwinConfigurations.mac-yepengfan-mini.system
+bash tests/headless-mini.test.sh
 ```
 
 Preview the resulting Homebrew cleanup before applying a changed inventory:
