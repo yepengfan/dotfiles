@@ -7,8 +7,11 @@
   config = {
     services.tailscale.enable = true;
 
-    # Displays stores this toggle in the user's ByHost preferences.
+    # Set display preferences for the user's session on this Mac only.
     home-manager.users.${user} = { lib, ... }: {
+      home.activation.disableScreensaver = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        run /usr/bin/defaults -currentHost write com.apple.screensaver idleTime -int 0
+      '';
       home.activation.disableUniversalControl = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
         run /usr/bin/defaults -currentHost write com.apple.universalcontrol Disable -bool true
       '';
@@ -20,7 +23,7 @@
       sleep.harddisk = "never";
     };
     system.activationScripts.power.text = lib.mkAfter ''
-      /usr/bin/pmset -a womp 1 tcpkeepalive 1
+      /usr/bin/pmset -a womp 1 tcpkeepalive 1 displaysleep 0
     '';
 
     # macOS includes these files in lexical order. Use an early drop-in so
