@@ -42,7 +42,7 @@ in
     lib.mkEnableOption "key-only authentication for the Mac mini's SSH server";
 
   config = {
-    environment.systemPackages = [ pkgs.nodejs_22 ghAxi ];
+    environment.systemPackages = [ ghAxi ];
     services.tailscale.enable = true;
 
     # Set display preferences for the user's session on this Mac only.
