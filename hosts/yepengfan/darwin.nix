@@ -121,7 +121,6 @@ in
     taps = [
       "automic-vault/isotopes"
       "databricks/tap"
-      "infinitary-labs/tap"
       "stablyai/orca"
     ];
     # Homebrew also loads the unversioned definition when inspecting Core Tools v4.
@@ -214,7 +213,6 @@ in
       "font-jetbrains-mono-nerd-font"
       "font-symbols-only-nerd-font"
       "google-drive"
-      "infinitary-labs/tap/infinitary"
       "input-source-pro"
       "maccy"
       "macfuse"
