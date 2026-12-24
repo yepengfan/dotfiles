@@ -224,7 +224,6 @@ in
       "stats"
       "thaw"
       "thebrowsercompany-dia"
-      "ticktick"
       "typora"
       "wezterm"
       "zed"
