@@ -202,7 +202,7 @@ in
       "automic-vault/isotopes/automic-vault"
       "azure-cli"
       "calibre"
-      "claude-code"
+      "claude-code@latest"
       "codex"
       "codexbar"
       "cursor-cli"
