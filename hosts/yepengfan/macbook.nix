@@ -3,5 +3,5 @@
 {
   services.tailscale.enable = false;
   # Merge with the forced personal cask inventory.
-  homebrew.casks = lib.mkForce [ "openusage" "tailscale-app" ];
+  homebrew.casks = lib.mkForce [ "claude" "openusage" "tailscale-app" ];
 }
