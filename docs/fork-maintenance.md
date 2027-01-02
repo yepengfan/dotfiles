@@ -113,9 +113,10 @@ outside review threads or whether someone has read the diff.
 GitHub requires Contents write, besides Pull requests write, to change the
 draft state. `ready` also needs Actions, Checks and Commit statuses read.
 
-The shared Claude review covers a PR once when it leaves draft, and later only
-pushes to a PR that is not a draft. Commits pushed to a draft after the first
-review are therefore not reviewed again, although the check passes.
+When a PR leaves draft again, the shared Claude review covers the commits since
+the last one it reviewed. If the head commit was already reviewed, the check
+passes without a new comment. So after pushing fixes, run `review` again before
+`ready`.
 
 ### Publishing workflow changes
 
