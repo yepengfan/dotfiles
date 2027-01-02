@@ -29,20 +29,30 @@ accept a target as their first argument, for example
 Review [the publisher source](../hosts/yepengfan/files/bin/publish-pr) in the
 dotfiles PR and run `/usr/bin/python3 tests/publish-pr.test.py` from that
 checkout. The test uses simulated GitHub and a disposable key. After the
-owner merges, fast-forward the canonical checkout and install the exact
-reviewed file. This is the same file and destination used by Home Manager.
+owner merges, run these steps on each Mac. Vault approvals are local to a Mac.
 
 ```sh
 cd ~/.dotfiles
+git fetch origin
+reviewed="$(mktemp)"
+git show origin/main:hosts/yepengfan/files/bin/publish-pr > "$reviewed"
+/usr/bin/install -m 0755 "$reviewed" "$HOME/.local/bin/publish-pr"
+/usr/bin/cmp "$reviewed" "$HOME/.local/bin/publish-pr"
+/usr/local/bin/av bless "$HOME/.local/bin/publish-pr"
+# After the approval in Vault:
 git switch main
 git pull --ff-only origin main
-/usr/bin/install -m 0755 hosts/yepengfan/files/bin/publish-pr "$HOME/.local/bin/publish-pr"
-/usr/bin/cmp hosts/yepengfan/files/bin/publish-pr "$HOME/.local/bin/publish-pr"
-/usr/local/bin/av bless "$HOME/.local/bin/publish-pr"
+./rebuild.sh
 ```
 
+Keep this order. `git pull` activates the global agent instructions at once,
+because their links point into the checkout. `./rebuild.sh` installs the same
+publisher file when the installed one differs, but it cannot approve it, and a
+replaced file stays blocked until its new approval. With the publisher first,
+agents never follow new instructions with an old publisher.
+
 Review the new snapshot in Automic Vault and approve it once per installed
-revision. Check the canonical path, the existing dedicated GitHub App secret,
+revision and Mac. Check the canonical path, the existing dedicated GitHub App secret,
 the `/bin/dash` interpreter, and the empty capability declaration. Use verified
 snapshot execution. If a launcher needs an endorsement, review
 `/usr/local/bin/av bless --endorse-launcher "$HOME/.local/bin/publish-pr"` from
@@ -70,6 +80,42 @@ reply link. If a reply request has an uncertain outcome, retry with the same
 text. When GitHub still shows no matching reply, the command reports the local
 receipt and stops. Clear that specific receipt only after checking the thread
 on GitHub and confirming that the request did not post a reply.
+
+### Draft until ready
+
+Publishing opens a PR as a draft and requests nobody. New commits return an
+open PR to draft and withdraw the request for `yepengfan` before the push. A
+run without new commits leaves the state alone.
+
+```sh
+~/.local/bin/publish-pr review PR_NUMBER
+~/.local/bin/publish-pr ready PR_NUMBER
+~/.local/bin/publish-pr draft PR_NUMBER
+```
+
+`review` takes the PR out of draft without requesting the owner, because the
+shared Claude review skips drafts and starts on `ready_for_review`. `ready`
+requests the owner. It refuses, and lists every reason, when:
+
+- a check, status or workflow run on the head commit is running or failed
+- no check has reported, or one that the branch rules require is missing
+- a check was skipped while the PR is a draft; run `review` first
+- the PR left draft less than a minute ago, so new checks may not be listed yet
+- a review thread is unresolved
+
+After `review`, `ready` only adds the request, which starts no workflow. On a
+PR that is still a draft it also leaves draft, which starts the
+`ready_for_review` workflows again. `draft` takes a PR back and withdraws only
+the owner's request. All three commands accept only open PRs of the App, can be
+repeated, and leave other reviewers alone. `ready` cannot judge findings
+outside review threads or whether someone has read the diff.
+
+GitHub requires Contents write, besides Pull requests write, to change the
+draft state. `ready` also needs Actions, Checks and Commit statuses read.
+
+The shared Claude review covers a PR once when it leaves draft, and later only
+pushes to a PR that is not a draft. Commits pushed to a draft after the first
+review are therefore not reviewed again, although the check passes.
 
 ### Publishing workflow changes
 

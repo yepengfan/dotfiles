@@ -29,6 +29,9 @@ import urllib.parse
 OWNER = "yepengfan"
 BOT = OWNER + "[bot]"
 BOT_USER_ID = 355973379
+# GitHub lists the checks that leaving draft starts only after a short delay.
+SETTLE_SECONDS = 60
+PASSED = {"success", "neutral", "skipped"}
 
 
 def require(condition, message):
@@ -81,7 +84,7 @@ def verify_pr(pr, number, repository):
             "PR repository or number mismatch")
 
 
-def review_thread(token, repository, number, comment_id):
+def review_threads(token, repository, number):
     owner, repo = repository["full_name"].split("/")
     cursor = None
     while True:
@@ -92,7 +95,7 @@ def review_thread(token, repository, number, comment_id):
               number
               reviewThreads(first: 50, after: $cursor) {
                 pageInfo { hasNextPage endCursor }
-                nodes { id isResolved comments(first: 1) { nodes { fullDatabaseId } } }
+                nodes { id isResolved comments(first: 1) { nodes { fullDatabaseId url } } }
               }
             }
           }
@@ -101,14 +104,20 @@ def review_thread(token, repository, number, comment_id):
                 and result["pullRequest"] and result["pullRequest"]["number"] == number,
                 "Review thread repository or PR mismatch")
         threads = result["pullRequest"]["reviewThreads"]
-        for thread in threads["nodes"]:
-            if any(str(comment["fullDatabaseId"]) == str(comment_id)
-                   for comment in thread["comments"]["nodes"]):
-                return thread
+        yield from threads["nodes"]
         page = threads["pageInfo"]
-        require(page["hasNextPage"], "No thread starts with that review comment on this PR")
+        if not page["hasNextPage"]:
+            return
         require(page["endCursor"] and page["endCursor"] != cursor, "Review thread pagination did not advance")
         cursor = page["endCursor"]
+
+
+def review_thread(token, repository, number, comment_id):
+    for thread in review_threads(token, repository, number):
+        if any(str(comment["fullDatabaseId"]) == str(comment_id)
+               for comment in thread["comments"]["nodes"]):
+            return thread
+    raise ValueError("No thread starts with that review comment on this PR")
 
 
 def update_review_thread(args, token, route, repository, config_root):
@@ -168,6 +177,156 @@ def update_review_thread(args, token, route, repository, config_root):
     return reply["html_url"]
 
 
+def open_bot_pr(token, route, repository, number):
+    pr = api("GET", f"{route}/pulls/{number}", token)
+    verify_pr(pr, number, repository)
+    require(is_bot(pr["user"]), "Review state can only be changed on a bot-authored PR")
+    require(pr["state"] == "open", "Review state can only be changed on an open PR")
+    return pr
+
+
+def owner_requested(token, route, number):
+    users = api("GET", f"{route}/pulls/{number}/requested_reviewers", token)["users"]
+    return any(user["login"] == OWNER for user in users)
+
+
+def set_owner_request(token, route, number, requested):
+    if owner_requested(token, route, number) != requested:
+        # Name only the owner, so requests for other reviewers stay as they are.
+        api("POST" if requested else "DELETE", f"{route}/pulls/{number}/requested_reviewers", token,
+            {"reviewers": [OWNER]})
+        require(owner_requested(token, route, number) == requested,
+                "Reviewer assignment missing" if requested else "Reviewer request is still present")
+
+
+def set_draft(token, repository, pr, draft):
+    if pr["draft"] == draft:
+        return
+    mutation = "convertPullRequestToDraft" if draft else "markPullRequestReadyForReview"
+    result = graphql(token, """mutation($id: ID!) {
+      %s(input: {pullRequestId: $id}) {
+        pullRequest { number isDraft repository { nameWithOwner } }
+      }
+    }""" % mutation, id=pr["node_id"])[mutation]["pullRequest"]
+    require(result and result["number"] == pr["number"] and result["isDraft"] == draft
+            and result["repository"]["nameWithOwner"] == repository["full_name"],
+            "PR draft state could not be verified")
+
+
+def return_to_draft(token, route, repository, number):
+    pr = open_bot_pr(token, route, repository, number)
+    # Withdraw the request first. A failure in between never leaves the owner
+    # asked to review a PR that is not ready.
+    set_owner_request(token, route, number, False)
+    set_draft(token, repository, pr, True)
+    return pr
+
+
+def start_reviews(token, route, repository, number):
+    pr = open_bot_pr(token, route, repository, number)
+    if pr["draft"]:
+        set_owner_request(token, route, number, False)
+        set_draft(token, repository, pr, False)
+        # Leaving draft can request code owners.
+        set_owner_request(token, route, number, False)
+    return pr
+
+
+def list_pages(token, route, key=None):
+    for page in itertools.count(1):
+        result = api("GET", f"{route}{'&' if '?' in route else '?'}per_page=100&page={page}", token)
+        items = result[key] if key else result
+        yield from items
+        if len(items) < 100:
+            return
+
+
+def check_problems(token, route, pr):
+    commit = f"{route}/commits/{pr['head']['sha']}"
+    # Leaving draft can run a workflow again on the same commit, and GitHub then
+    # lists both runs. Only the newest run of each workflow and event counts.
+    newest, superseded = {}, set()
+    for run in sorted(list_pages(token, f"{route}/actions/runs?head_sha={pr['head']['sha']}", "workflow_runs"),
+                      key=lambda run: (run["created_at"], run["id"])):
+        previous = newest.get((run["workflow_id"], run["event"]))
+        if previous:
+            superseded.add(previous["check_suite_id"])
+        newest[run["workflow_id"], run["event"]] = run
+    checks = [check for check in list_pages(token, commit + "/check-runs", "check_runs")
+              if check["check_suite"]["id"] not in superseded]
+    statuses = list(list_pages(token, commit + "/status", "statuses"))
+    problems, explained = [], set()
+    for check in checks:
+        state = check["conclusion"] if check["status"] == "completed" else check["status"]
+        if state not in PASSED:
+            problems.append(f"Check {check['name']!r} is {state}")
+            explained.add(check["check_suite"]["id"])
+        elif state == "skipped" and pr["draft"]:
+            problems.append(f"Check {check['name']!r} was skipped while the PR is a draft."
+                            f" Run: publish-pr review {pr['number']}")
+    for run in newest.values():
+        # A run can be unfinished or broken without listing a check for it.
+        # pull_request_target runs the base branch's workflow, not this commit's.
+        state = run["conclusion"] if run["status"] == "completed" else run["status"]
+        if (state not in PASSED and run["check_suite_id"] not in explained
+                and run["event"] != "pull_request_target"):
+            problems.append(f"Workflow {run['name']!r} is {state}")
+    problems += [f"Status {status['context']!r} is {status['state']}"
+                 for status in statuses if status["state"] != "success"]
+    if not checks and not statuses:
+        problems.append("No check has reported on the head commit")
+    reported = {check["name"] for check in checks} | {status["context"] for status in statuses}
+    base = urllib.parse.quote(pr["base"]["ref"], safe="")
+    for rule in list_pages(token, f"{route}/rules/branches/{base}"):
+        if rule["type"] == "required_status_checks":
+            problems += [f"Required check {required['context']!r} is missing"
+                         for required in rule["parameters"]["required_status_checks"]
+                         if required["context"] not in reported]
+    return problems
+
+
+def left_draft_at(token, repository, number):
+    owner, repo = repository["full_name"].split("/")
+    events = graphql(token, """query($owner: String!, $repo: String!, $number: Int!) {
+      repository(owner: $owner, name: $repo) {
+        pullRequest(number: $number) {
+          timelineItems(last: 1, itemTypes: [READY_FOR_REVIEW_EVENT]) {
+            nodes { ... on ReadyForReviewEvent { createdAt } }
+          }
+        }
+      }
+    }""", owner=owner, repo=repo, number=number)["repository"]["pullRequest"]["timelineItems"]["nodes"]
+    return max((timestamp(event["createdAt"]) for event in events), default=0)
+
+
+def request_owner(token, route, repository, number):
+    pr = open_bot_pr(token, route, repository, number)
+    require(pr["head"]["repo"]["id"] == repository["id"], "PR source branch is in another repository")
+    head, branch = pr["head"]["sha"], pr["head"]["ref"]
+    # GitHub can return the previous PR head SHA briefly after a push.
+    require(remote_branch(route, branch, token) == head, "PR head is not the published branch commit. Run again shortly")
+    require(pr["draft"] or time.time() - left_draft_at(token, repository, number) >= SETTLE_SECONDS,
+            f"PR left draft less than {SETTLE_SECONDS} seconds ago and its new checks may not be listed yet."
+            " Run again shortly")
+    problems = check_problems(token, route, pr)
+    problems += [f"Review thread is unresolved: {thread['comments']['nodes'][0]['url']}"
+                 for thread in review_threads(token, repository, number) if not thread["isResolved"]]
+    require(not problems, "\n".join([f"PR {number} is not ready:", *problems]))
+    set_draft(token, repository, pr, False)
+    set_owner_request(token, route, number, True)
+    if remote_branch(route, branch, token) != head:
+        return_to_draft(token, route, repository, number)
+        raise ValueError("New commits arrived during the readiness check. The PR is a draft again")
+    return pr
+
+
+REVIEW_STATES = {"draft": return_to_draft, "review": start_reviews, "ready": request_owner}
+
+
+def timestamp(value):
+    return datetime.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+
+
 @contextlib.contextmanager
 def repository_session(jwt, installation, config, permissions, repo):
     session = api("POST", f"/app/installations/{installation['id']}/access_tokens", jwt,
@@ -175,7 +334,7 @@ def repository_session(jwt, installation, config, permissions, repo):
     token = session["token"]
     try:
         now = time.time()
-        expiry = datetime.datetime.fromisoformat(session["expires_at"].replace("Z", "+00:00")).timestamp()
+        expiry = timestamp(session["expires_at"])
         require(now+300 < expiry <= now+3900 and session["permissions"] == permissions,
                 "Unexpected installation token permissions or expiry")
         scope = api("GET", "/installation/repositories", token)
@@ -243,11 +402,20 @@ def publish(args, key, tmp):
             and installation["account"]["login"] == OWNER and installation["suspended_at"] is None,
             "Installation mismatch")
     permissions = {"pull_requests": "write", "metadata": "read"}
-    if args.operation is None:
+    if args.operation in (None, *REVIEW_STATES):
+        # GitHub requires Contents write to change the draft state as well as to push.
         permissions["contents"] = "write"
+    if args.operation == "ready":
+        permissions.update(actions="read", checks="read", statuses="read")
+        missing = [name for name in ("actions", "checks", "statuses")
+                   if installation.get("permissions", {}).get(name) not in ("read", "write")]
+        require(not missing, "GitHub App installation must grant read access to: " + ", ".join(missing))
     with repository_session(jwt, installation, config, permissions, repo) as (token, repository):
         if args.check:
             print(f"Verified {BOT} for {OWNER}/{repo}")
+            return
+        if args.operation in REVIEW_STATES:
+            print(REVIEW_STATES[args.operation](token, route, repository, args.number)["html_url"])
             return
         if args.operation:
             pr_route = f"{route}/pulls/{args.number}"
@@ -305,19 +473,28 @@ def publish(args, key, tmp):
             require(args.workflows, "Committed workflow changes require --workflows")
             require(installation.get("permissions", {}).get("workflows") == "write",
                     "GitHub App installation must grant Workflows write")
+        else:
+            require(not args.workflows, "--workflows requires an outgoing committed .github/workflows/ change")
+        new_commits = previous != head
+        if new_commits:
+            # Before the push, so that a failure never leaves untested commits on
+            # a PR that the owner was asked to review.
+            for pr in prs:
+                return_to_draft(token, route, repository, pr["number"])
+        if workflows:
             push_permissions = {"contents": "write", "metadata": "read", "workflows": "write"}
             with repository_session(jwt, installation, config, push_permissions, repo) as (push_token, _):
                 push_branch(push_token, repo, head, ref, previous, env, bare)
         else:
-            require(not args.workflows, "--workflows requires an outgoing committed .github/workflows/ change")
             push_branch(token, repo, head, ref, previous, env, bare)
         prs = existing()
         # GitHub can return the previous PR head SHA briefly after a push.
         require(remote_branch(route, branch, token) == head, "Published branch commit does not match")
-        if not prs:
+        created = not prs
+        if created:
             try:
                 prs = [api("POST", route + "/pulls", token, {"title": args.title, "body": args.body,
-                           "head": branch, "base": base})]
+                           "head": branch, "base": base, "draft": True})]
             except ValueError:
                 prs = existing()
                 if not prs:
@@ -325,15 +502,12 @@ def publish(args, key, tmp):
         pr, = prs
         require(pr["user"]["login"] == BOT and pr["head"]["repo"]["id"] == repository["id"]
                 and pr["head"]["ref"] == branch, "PR author or source branch does not match")
-        review = f"{route}/pulls/{pr['number']}/requested_reviewers"
-        if not any(user["login"] == OWNER for user in pr["requested_reviewers"]):
-            api("POST", review, token, {"reviewers": [OWNER]})
-        require(any(user["login"] == OWNER for user in api("GET", review, token)["users"]),
-                "Reviewer assignment missing")
+        if new_commits or created:
+            return_to_draft(token, route, repository, pr["number"])
         print(pr["html_url"])
 
 
-parser = argparse.ArgumentParser(prog="publish-pr", description="Publish or update a PR as the GitHub App.",
+parser = argparse.ArgumentParser(prog="publish-pr", description="Publish or update a draft PR as the GitHub App.",
                                  allow_abbrev=False)
 parser.add_argument("--check", action="store_true", help="Verify App identity and scope without publishing")
 parser.add_argument("--workflows", action="store_true", help="Allow pushing committed workflow changes")
@@ -345,17 +519,21 @@ for operation, help_text in (
     ("edit", "Replace the description of a bot-authored PR"),
     ("reply", "Reply to an inline review thread with fix and verification text"),
     ("resolve", "Resolve an inline review thread after verifying the matching bot reply"),
+    ("review", "Take a PR out of draft to start automatic reviews, without requesting the owner"),
+    ("ready", f"Request {OWNER} after verifying checks and review threads"),
+    ("draft", f"Return a PR to draft and withdraw the request for {OWNER}"),
 ):
     command = operations.add_parser(operation, help=help_text)
     command.add_argument("number", type=int, help="PR number in the worktree's origin repository")
     if operation in ("reply", "resolve"):
         command.add_argument("comment_id", type=int, help="ID of the original inline comment (discussion_r<ID>)")
-    command.add_argument("--body", dest="operation_body", required=True)
+    if operation not in REVIEW_STATES:
+        command.add_argument("--body", dest="operation_body", required=True)
 args = parser.parse_args()
 if args.operation:
     if args.number < 1 or getattr(args, "comment_id", 1) < 1:
         parser.error("PR and review comment IDs must be positive")
-    if args.operation != "edit" and not args.operation_body.strip():
+    if args.operation not in ("edit", *REVIEW_STATES) and not args.operation_body.strip():
         parser.error(f"{args.operation} requires a nonempty body")
     if args.check or args.workflows or args.title is not None or args.body:
         parser.error(f"publish options cannot be combined with {args.operation}")
